@@ -1,0 +1,179 @@
+🌿 Grove — Layihə Təqdimatı
+
+  ---
+  1. Ümumi Baxış
+
+  Grove — Azərbaycan istifadəçiləri üçün hazırlanmış, ekoloji davranışları gündəlik vərdişə çevirən mobil veb
+  platformadır. Tətbiq, oyunlaşdırma (gamification) mexanizmləri vasitəsilə istifadəçiləri ətraf mühitin qorunmasına
+  aktiv şəkildə cəlb edir: tapşırıqlar yerinə yetirirlər, ekoloji problemləri xəritədə bildirirlər, həll edirlər, coin
+  qazanırlar, mükafat çarxı çevirirlər və bir-birini izləyirlər.
+
+  Missiya: Hər bir insanın gündəlik həyatında kiçik, lakin ölçülə bilən ekoloji addımlar atmasını həvəsləndirmək.
+
+  ---
+  2. Problem
+
+  - Azərbaycan vətandaşlarının böyük əksəriyyəti ətraf mühitin qorunmasının əhəmiyyətini bilir, lakin fərdi səviyyədə nə
+   edəcəyini bilmir
+  - Kommunal və ekoloji problemlər (çirkli park, qırılmış kanalizasiya, tullantı yığını) bildirilmir — çünki rahat,
+  şəffaf, ictimai kanal yoxdur
+  - Mövcud dövlət mexanizmləri (108, ASAN Kommunal) reaktivdir, vətandaş iştirakı yoxdur, geri bildirim verilmir
+  - Gənclər üçün ekoloji fəaliyyət darıxdırıcı və soyuq görünür
+
+  ---
+  3. Həll
+
+  Grove bu problemləri üç əsas mexanizmlə həll edir:
+
+  ① Gündəlik tapşırıqlar — hər gün 5 yeni ekoloji tapşırıq, foto təsdiqi ilə, xal və coin qazandırır
+
+  ② İctimai problem xəritəsi — vətandaş problemi bildirə, başqası öz üzərinə götürə və şəkil yükləyərək həll edə bilər
+
+  ③ Sosial şəbəkə — paylaşım, izləmə, liderlik cədvəli, bildirişlər
+
+  ---
+  4. Əsas Funksiyalar
+
+  🌿 Tapşırıqlar Modulu
+
+  - Gündəlik 5 rotasion tapşırıq (15 tapşırıqdan seçilir, gün əsasında deterministik)
+  - Hər tapşırıq: başlıq, kateqoriya, foto tələbi, xal (10–100 ⭐) və coin (1–10 🪙) dəyəri
+  - Kateqoriyalar: su, tullantı, təbiət, nəqliyyat, enerji, qida
+  - Foto yükləmə tələbi — tapşırığın həqiqən yerinə yetirilməsini təmin edir
+  - Aylıq davamiyyət təqvimi
+
+  🗺️ Ekoloji Problem Xəritəsi
+
+  - OpenStreetMap əsaslı interaktiv xəritə
+  - Vətandaş problemi bildirir: ad, təsvir, foto, GPS koordinatı
+  - Problem statusları: 🔴 Açıq → 🟡 İcrada → 🟢 Həll edildi
+  - Başqası problemi öz üzərinə götürə bilər (claim)
+  - Həll zamanı şəkil mütləqdir — fotoşəkilsiz həll qəbul edilmir
+  - Həll edən: 1000 ⭐ xal + 200 🪙 coin qazanır
+  - Bildiriş sistemi: reporter problemi icrasına götürüldükdə və həll edildikdə xəbər alır
+
+  🔍 Axtar & Sosial
+
+  - İstifadəçi adına görə axtarış
+  - Hər istifadəçinin profil səhifəsi: xal, tapşırıq sayı, həll edilmiş problemlər, paylaşımlar
+  - İzləmə sistemi — gizli profillər üçün izləmə istəyi mexanizmi
+  - İzləmə istəyi bildiriş panelindən qəbul/rədd edilir
+  - Postlara 🍃 "leaf" (bəyənmə) və şərh
+
+  🎡 Coin Çarxı
+
+  Qazanılan coinləri hədiyyəyə çevirmək üçün 3 çarx:
+
+  ┌────────────┬───────────┬──────────────────────────────────────────────────┐
+  │    Çarx    │   Dəyər   │                Nümunə Hədiyyələr                 │
+  ├────────────┼───────────┼──────────────────────────────────────────────────┤
+  │ Yaşıl Çarx │ 500 🪙    │ Toxum paketi, eko sabun, su filtri tableti       │
+  ├────────────┼───────────┼──────────────────────────────────────────────────┤
+  │ Mavi Çarx  │ 1.000 🪙  │ Eko su şüşəsi, eko torba, bitki dəsti, LED lampa │
+  ├────────────┼───────────┼──────────────────────────────────────────────────┤
+  │ Qızıl Çarx │ 10.000 🪙 │ Adına ağac əkilir, solar powerbank, eko hoodie   │
+  └────────────┴───────────┴──────────────────────────────────────────────────┘
+
+  Ağırlıqlı təsadüfi seçim, real spin animasiyası ilə.
+
+  👤 Profil & Tənzimlər
+
+  - Ekoloji xal (⭐) — liderlik üçün
+  - Coin balansı (🪙) — çarx üçün, profilə görünmür
+  - Gizli profil rejimi — aktivdirərsə paylaşımlar yalnız təsdiqlənmiş izləyicilərə görünür
+  - Telefon nömrəsi — gizli profildə başqalarına görünmür
+  - Öz paylaşımlarını profildən idarə etmək
+
+  🔔 Bildirişlər Paneli
+
+  - İzləmə istəyi (qəbul/rədd birbaşa paneldən)
+  - Yeni izləyici
+  - Problem icrasına götürüldü
+  - Problem həll edildi
+  - Oxunmamış sayı — başlıqda qırmızı badge
+
+  🏆 Liderlik Cədvəli
+
+  - Bütün istifadəçilər ⭐ xala görə sıralanır
+  - Tier sistemi: Könüllü (100+) → Aktiv (500+) → Ekspert (2000+) → Əfsanə (5000+)
+  - Podium görünüşü, şəxsi sıra kartı, neçə xal geridə olduğu
+
+  ---
+  5. Xal vs Coin — İki Paralel Sistem
+
+  ┌───────────────────┬─────────────────┬────────────────────────┐
+  │                   │     ⭐ Xal      │        🪙 Coin         │
+  ├───────────────────┼─────────────────┼────────────────────────┤
+  │ Məqsəd            │ Liderlik, nüfuz │ Çarx çevirmək, hədiyyə │
+  ├───────────────────┼─────────────────┼────────────────────────┤
+  │ Tapşırıqdan       │ 10–100          │ 1–10                   │
+  ├───────────────────┼─────────────────┼────────────────────────┤
+  │ Problem həllindən │ 1.000           │ 200                    │
+  ├───────────────────┼─────────────────┼────────────────────────┤
+  │ Profilə görünür?  │ ✅ Hə           │ ❌ Yox                 │
+  ├───────────────────┼─────────────────┼────────────────────────┤
+  │ Xərclənir?        │ ❌              │ ✅ (çarxda)            │
+  └───────────────────┴─────────────────┴────────────────────────┘
+
+  ---
+  6. Texniki Arxitektura
+
+  Frontend          Backend           Verilənlər Bazası
+  ─────────         ────────          ─────────────────
+  React 18          Node.js           SQLite
+  TypeScript        Express.js        (better-sqlite3)
+  Vite              JWT Auth
+  Tailwind CSS      REST API
+  Leaflet.js        ─────────
+  Zustand           Cədvəllər:
+  (state mgmt)      users, task_completions,
+                    eco_problems, posts,
+                    post_leaves, post_comments,
+                    followers, notifications,
+                    prize_redemptions
+
+  İstehsal Quraşdırması: Nginx reverse proxy, Vite dist, Node.js backend — eyni serverdə
+
+  ---
+  7. Bazarın Boşluğu
+
+  ┌───────────────────────────┬───────┬─────────────────────┬──────────────┐
+  │                           │ Grove │    ASAN Kommunal    │ Sosial Media │
+  ├───────────────────────────┼───────┼─────────────────────┼──────────────┤
+  │ Ekoloji tapşırıqlar       │ ✅    │ ❌                  │ ❌           │
+  ├───────────────────────────┼───────┼─────────────────────┼──────────────┤
+  │ Xəritəli problem bildirmə │ ✅    │ ❌ (yalnız telefon) │ ❌           │
+  ├───────────────────────────┼───────┼─────────────────────┼──────────────┤
+  │ İctimai həll mexanizmi    │ ✅    │ ❌                  │ ❌           │
+  ├───────────────────────────┼───────┼─────────────────────┼──────────────┤
+  │ Ödülləndirmə              │ ✅    │ ❌                  │ ❌           │
+  ├───────────────────────────┼───────┼─────────────────────┼──────────────┤
+  │ Sosial şəbəkə             │ ✅    │ ❌                  │ ✅           │
+  ├───────────────────────────┼───────┼─────────────────────┼──────────────┤
+  │ Şəffaf status izləmə      │ ✅    │ ❌                  │ ❌           │
+  └───────────────────────────┴───────┴─────────────────────┴──────────────┘
+
+  Azərbaycanda oxşar platforma mövcud deyil. Dünyada JouleBug, Ecosia kimi analoqlar var, lakin problem xəritəsi +
+  sosial şəbəkə + çarx mexanizmi kombinasiyası unikaldır.
+
+  ---
+  8. Hədəf Auditoriya
+
+  - Əsas: 18–35 yaş, Bakı və böyük şəhərlər, smartfon istifadəçisi
+  - İkinci: Məktəblər, universitetlər — sinif yarışmaları üçün uyğun
+  - Perspektiv: Korporativ proqramlar — şirkətlər öz əməkdaşlarına xal hədəfləri qoya bilər
+
+  ---
+  9. Gələcək İmkanlar
+
+  - 🏫 Məktəb/sinif liderlik cədvəli — sinif olaraq yarışmaq
+  - 🏢 Korporativ modul — şirkət daxili ekoloji challange-lər
+  - 📊 Analitika paneli — şəhər üzrə problem istilik xəritəsi (heatmap)
+  - 🤝 Bələdiyyə inteqrasiyası — həll edilmiş problemlər birbaşa municipalitetə ötürülsün
+  - 📱 Native mobil tətbiq — React Native ilə iOS/Android
+  - 🌍 Genişlənmə — Gürcüstan, Ukrayna, Orta Asiya bazarları
+
+  ---
+  10. Bir Cümlə ilə
+
+  ▎ Grove — Azərbaycanın ilk vətandaş-mərkəzli ekoloji platformasıdır: tapşırıq et, problem bil, həll et, mükafat qazan.

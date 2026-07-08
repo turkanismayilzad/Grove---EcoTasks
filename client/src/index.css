@@ -1,0 +1,27 @@
+@import 'leaflet/dist/leaflet.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-grove-50 text-slate-800;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overscroll-behavior-y: none;
+}
+
+/* Mobile-web feel: constrain app to a phone-sized column, centered. */
+.app-shell {
+  @apply mx-auto flex min-h-full max-w-md flex-col bg-white shadow-xl;
+}
+
+.leaflet-container {
+  height: 100%;
+  width: 100%;
+  z-index: 0;
+}

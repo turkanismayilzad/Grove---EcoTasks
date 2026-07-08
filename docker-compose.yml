@@ -1,0 +1,46 @@
+services:
+  # --- MongoDB (deployed database) ---
+  mongo:
+    image: mongo:7
+    container_name: grove-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_DATABASE: grove
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --- Grove API ---
+  server:
+    build: ./server
+    container_name: grove-server
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      MONGODB_URI: mongodb://mongo:27017/grove
+      JWT_SECRET: ${JWT_SECRET:-grove-dev-secret-change-me}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    ports:
+      - "4000:4000"
+
+  # --- Grove client (nginx serving built SPA + /api proxy) ---
+  client:
+    build: ./client
+    container_name: grove-client
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "8080:80"
+
+volumes:
+  mongo_data:

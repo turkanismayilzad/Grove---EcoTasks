@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+npm-debug.log*
+
+# Keep .env.example committed, ignore real secrets in nested envs
+server/.env.local
+client/.env.local
