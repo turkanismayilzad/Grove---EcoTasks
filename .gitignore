@@ -5,5 +5,6 @@ dist/
 npm-debug.log*
 
 # Keep .env.example committed, ignore real secrets in nested envs
+.env
 server/.env.local
 client/.env.local

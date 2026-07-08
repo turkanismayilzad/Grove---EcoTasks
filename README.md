@@ -1,42 +1,43 @@
 # 🌿 Grove
 
-**Azərbaycanın ilk vətandaş-mərkəzli ekoloji platforması** — ekoloji davranışları gündəlik vərdişə çevirən oyunlaşdırılmış mobil veb tətbiq.
+**Azerbaijan's first citizen-centered eco platform** — a gamified mobile web app that turns environmental action into a daily habit.
 
-> Tapşırıq et · Problem bil · Həll et · Mükafat qazan
+> Do tasks · Report problems · Resolve them · Earn rewards
 
-Bu repo layihəni **sıfırdan** yenidən qurur. Orijinal təqdimat SQLite göstərir, lakin bu versiya tələb olunduğu kimi **MongoDB** üzərində işləyir.
+This repo rebuilds the project **from scratch**. The original brief specified SQLite, but this version runs on **MongoDB** as requested.
 
 ---
 
-## ✨ Funksiyalar
+## ✨ Features
 
-- **🌿 Gündəlik tapşırıqlar** — 15 tapşırıqdan gün əsasında determinstik seçilən 5 tapşırıq, foto təsdiqi ilə, ⭐ xal + 🪙 coin qazandırır. Aylıq davamiyyət təqvimi.
-- **🗺️ Ekoloji problem xəritəsi** — OpenStreetMap/Leaflet əsaslı. Vətandaş problem bildirir (foto + GPS), başqası öz üzərinə götürür (claim), foto ilə həll edir. Statuslar: 🔴 Açıq → 🟡 İcrada → 🟢 Həll edildi. Həll edən **1000 ⭐ + 200 🪙** qazanır.
-- **🍃 Sosial şəbəkə** — paylaşım, 🍃 bəyənmə, şərh, izləmə. Gizli profillər üçün izləmə istəyi mexanizmi.
-- **🎡 Coin çarxı** — 3 çarx (Yaşıl 500 / Mavi 1000 / Qızıl 10.000 🪙), ağırlıqlı təsadüfi seçim, spin animasiyası.
-- **🏆 Liderlik cədvəli** — ⭐ xala görə sıralama, tier sistemi (Könüllü → Aktiv → Ekspert → Əfsanə), podium.
-- **🔔 Bildirişlər** — izləmə istəyi (qəbul/rədd), yeni izləyici, problem icraya götürüldü/həll edildi, oxunmamış badge.
+- **🌿 Daily tasks** — 5 tasks selected deterministically each day from a pool of 15, verified by photo, earning ⭐ points + 🪙 coins. Monthly streak calendar.
+- **🗺️ Eco problem map** — OpenStreetMap/Leaflet based. A citizen reports a problem (photo + GPS), someone else takes it on (claim), and resolves it with a photo. Statuses: 🔴 Open → 🟡 In progress → 🟢 Resolved. The solver earns **1000 ⭐ + 200 🪙**.
+- **🍃 Social network** — posts, 🍃 likes ("leaf"), comments, following. Follow-request flow for private accounts.
+- **🎡 Coin wheel** — 3 wheels (Green 500 / Blue 1,000 / Gold 10,000 🪙), weighted random selection, spin animation.
+- **🏆 Leaderboard** — ranked by ⭐ points, tier system (Volunteer → Active → Expert → Legend), podium.
+- **🔔 Notifications** — follow requests (accept/reject), new followers, problem claimed/resolved, unread badge.
+- **🌐 Bilingual** — full Azerbaijani / English UI with a language toggle on the login and profile pages.
 
-### ⭐ Xal vs 🪙 Coin
-| | ⭐ Xal | 🪙 Coin |
+### ⭐ Points vs 🪙 Coins
+| | ⭐ Points | 🪙 Coins |
 |---|---|---|
-| Məqsəd | Liderlik | Çarx / hədiyyə |
-| Profilə görünür | ✅ | ❌ (gizli) |
-| Xərclənir | ❌ | ✅ |
+| Purpose | Leaderboard | Wheel / rewards |
+| Visible on profile | ✅ | ❌ (private) |
+| Spendable | ❌ | ✅ |
 
 ---
 
-## 🛠 Texnoloji Arxitektura
+## 🛠 Tech Stack
 
-| Frontend | Backend | Baza |
-|----------|---------|------|
+| Frontend | Backend | Database |
+|----------|---------|----------|
 | React 18 + TypeScript | Node.js + Express | **MongoDB** (Mongoose) |
 | Vite | JWT Auth | |
 | Tailwind CSS | REST API | |
 | Leaflet.js | | |
 | Zustand | | |
 
-**Kolleksiyalar:** `users`, `taskcompletions`, `ecoproblems`, `posts`, `notifications`, `prizeredemptions`
+**Collections:** `users`, `taskcompletions`, `ecoproblems`, `posts`, `notifications`, `prizeredemptions`
 
 ```
 Grove/
@@ -46,103 +47,110 @@ Grove/
 │   ├── Dockerfile
 │   └── src/
 │       ├── index.js       # entrypoint
-│       ├── config/db.js   # MongoDB bağlantısı (retry ilə)
-│       ├── models/        # Mongoose sxemləri
+│       ├── config/db.js   # MongoDB connection (with retry)
+│       ├── models/        # Mongoose schemas
 │       ├── routes/        # auth, tasks, problems, users, posts, notifications, wheel, leaderboard
 │       ├── middleware/
-│       ├── data/tasks.js  # 15 eko tapşırıq + çarxlar
-│       └── seed.js        # demo verilənlər
+│       ├── data/tasks.js  # 15 eco tasks + wheels
+│       └── seed.js        # demo data
 └── client/                # React SPA
     ├── Dockerfile         # Vite build → nginx
     ├── nginx.conf         # /api → server proxy
     └── src/
         ├── pages/         # Tasks, MapPage, Feed, Wheel, Leaderboard, Search, Profile, Notifications, Login
-        ├── components/    # NavBar, Header
+        ├── components/    # NavBar, Header, LangToggle
         ├── store/auth.ts  # Zustand
-        └── lib/api.ts
+        └── lib/           # api.ts, i18n.ts
 ```
 
 ---
 
-## 🚀 Docker ilə işə salmaq (tövsiyə olunur)
+## 🚀 Run with Docker (recommended)
 
-MongoDB də daxil olmaqla hər şey konteynerlərdə qalxır:
+Everything, including MongoDB, comes up in containers:
 
 ```bash
-# 1. Env faylını hazırla
-cp .env.example .env        # JWT_SECRET-i dəyiş
+# 1. Prepare the env file
+cp .env.example .env        # change JWT_SECRET
 
-# 2. Hər şeyi qaldır (MongoDB deploy edilir)
+# 2. Bring everything up (MongoDB is deployed)
 docker compose up -d --build
 
-# 3. Demo verilənləri yüklə (eko problemlər + istifadəçilər)
+# 3. Load demo data (eco problems + users)
 docker compose exec server npm run seed
 ```
 
-Sonra:
-- **Tətbiq:** http://localhost:8080
+Then:
+- **App:** http://localhost:8080
 - **API:** http://localhost:4000/api/health
 - **MongoDB:** `localhost:27017`
 
-Demo giriş: `aygun` / `grove123` (digərləri: `elvin`, `nigar`, `murad`, `lale` — hamısı `grove123`).
+Demo login: `aygun` / `grove123` (others: `elvin`, `nigar`, `murad`, `lale` — all `grove123`).
 
-Dayandırmaq: `docker compose down` (verilənlər `mongo_data` volume-da qalır) · tam təmizləmə: `docker compose down -v`.
+Stop: `docker compose down` (data persists in the `mongo_data` volume) · full wipe: `docker compose down -v`.
 
 ---
 
-## 💻 Lokal inkişaf (Docker olmadan)
+## 💻 Local development (without Docker)
 
-MongoDB lokal işləməlidir (və ya sadəcə `docker compose up -d mongo`).
+MongoDB must be running locally (or just `docker compose up -d mongo`).
 
 ```bash
 # Backend
 cd server
 npm install
-npm run seed      # opsional demo data
+npm run seed      # optional demo data
 npm run dev       # http://localhost:4000
 
-# Frontend (ayrı terminal)
+# Frontend (separate terminal)
 cd client
 npm install
 npm run dev       # http://localhost:5173  (/api → :4000 proxy)
 ```
 
-> `server/.env` lokal üçün `mongodb://127.0.0.1:27017/grove` işlədir.
+> `server/.env` uses `mongodb://127.0.0.1:27017/grove` for local dev.
 
 ---
 
-## 🔌 API xülasəsi
+## 🔌 API overview
 
-| Metod | Yol | Təsvir |
-|-------|-----|--------|
-| POST | `/api/auth/register` · `/login` | Qeydiyyat / giriş (JWT) |
-| GET/PATCH | `/api/auth/me` | Öz profilim |
-| GET | `/api/tasks/today` | Bugünkü 5 tapşırıq |
-| POST | `/api/tasks/:id/complete` | Foto ilə tamamla |
-| GET/POST | `/api/problems` | Xəritə problemləri |
-| POST | `/api/problems/:id/claim` · `/resolve` | Götür / həll et |
-| GET/POST | `/api/posts` | Lent |
-| POST | `/api/posts/:id/leaf` · `/comment` | Bəyən / şərh |
-| GET | `/api/users/search` · `/:username` | Axtar / profil |
-| POST | `/api/users/:id/follow` · `/unfollow` | İzlə |
-| GET | `/api/notifications` | Bildirişlər |
-| GET/POST | `/api/wheel` · `/:wheel/spin` | Çarx |
-| GET | `/api/leaderboard` | Reytinq |
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/auth/register` · `/login` | Sign up / log in (JWT) |
+| GET/PATCH | `/api/auth/me` | My profile |
+| GET | `/api/tasks/today` | Today's 5 tasks |
+| POST | `/api/tasks/:id/complete` | Complete with a photo |
+| GET/POST | `/api/problems` | Map problems |
+| POST | `/api/problems/:id/claim` · `/resolve` | Claim / resolve |
+| GET/POST | `/api/posts` | Feed |
+| POST | `/api/posts/:id/leaf` · `/comment` | Like / comment |
+| GET | `/api/users/search` · `/:username` | Search / profile |
+| POST | `/api/users/:id/follow` · `/unfollow` | Follow |
+| GET | `/api/notifications` | Notifications |
+| GET/POST | `/api/wheel` · `/:wheel/spin` | Wheel |
+| GET | `/api/leaderboard` | Ranking |
 
-Bütün `/api/*` yolları (auth istisna) `Authorization: Bearer <token>` tələb edir.
-
----
-
-## 🔐 Environment dəyişənləri
-
-| Dəyişən | Default | Təsvir |
-|---------|---------|--------|
-| `MONGODB_URI` | `mongodb://mongo:27017/grove` | MongoDB bağlantısı |
-| `PORT` | `4000` | API portu |
-| `JWT_SECRET` | `grove-dev-secret-change-me` | ⚠️ İstehsalda mütləq dəyiş |
-| `CORS_ORIGIN` | `*` | İcazəli origin |
+All `/api/*` routes (except auth) require an `Authorization: Bearer <token>` header.
 
 ---
 
-## 🗺 Gələcək imkanlar
-Məktəb/sinif reytinqi · korporativ modul · heatmap analitikası · bələdiyyə inteqrasiyası · React Native native tətbiq.
+## 🔐 Environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MONGODB_URI` | `mongodb://mongo:27017/grove` | MongoDB connection |
+| `PORT` | `4000` | API port |
+| `JWT_SECRET` | `grove-dev-secret-change-me` | ⚠️ Must be changed in production |
+| `CORS_ORIGIN` | `*` | Allowed origin |
+
+---
+
+## 📝 Notes
+
+- Task/problem/post photos are stored as base64 data URLs in MongoDB for simplicity — fine for a demo; for production, switch to object storage (S3/GridFS).
+- Map tiles load from `openstreetmap.org` in the browser, so the viewing device needs internet access.
+
+---
+
+## 🗺 Future possibilities
+School/class leaderboards · corporate module · heatmap analytics · municipality integration · React Native mobile app.
