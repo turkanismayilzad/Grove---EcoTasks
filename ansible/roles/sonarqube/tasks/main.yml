@@ -1,0 +1,31 @@
+---
+- name: Create SonarQube deploy directory
+  ansible.builtin.file:
+    path: "{{ deploy_root }}/sonarqube"
+    state: directory
+    mode: "0750"
+
+- name: Create SonarQube persistent data directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "0750"
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+  loop:
+    - { path: "{{ data_root }}/sonarqube/db", owner: 999 }          # postgres uid
+    - { path: "{{ data_root }}/sonarqube/sonarqube", owner: 1000 }  # sonarqube uid
+    - { path: "{{ data_root }}/sonarqube/extensions", owner: 1000 }
+    - { path: "{{ data_root }}/sonarqube/logs", owner: 1000 }
+
+- name: Deploy SonarQube docker-compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ deploy_root }}/sonarqube/docker-compose.yml"
+    mode: "0640"
+  no_log: true
+
+- name: Start SonarQube stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ deploy_root }}/sonarqube"
+    state: present

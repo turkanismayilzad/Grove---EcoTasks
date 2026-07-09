@@ -1,0 +1,21 @@
+version: "3.8"
+
+services:
+  prometheus:
+    image: prom/prometheus:{{ prometheus_version }}
+    container_name: prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time={{ prometheus_retention }}"
+    ports:
+      - "{{ prometheus_port }}:9090"
+    volumes:
+      - {{ deploy_root }}/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - {{ data_root }}/prometheus:/prometheus
+    networks:
+      - {{ monitoring_network }}
+
+networks:
+  {{ monitoring_network }}:
+    external: true

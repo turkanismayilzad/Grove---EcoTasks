@@ -1,0 +1,100 @@
+---
+- name: Create Wazuh deploy directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - "{{ deploy_root }}/wazuh"
+    - "{{ deploy_root }}/wazuh/certs"
+    - "{{ deploy_root }}/wazuh/config/wazuh_indexer"
+    - "{{ deploy_root }}/wazuh/config/wazuh_dashboard"
+
+- name: Create Wazuh manager persistent data directories
+  ansible.builtin.file:
+    path: "{{ data_root }}/wazuh/manager/{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - api-configuration
+    - etc
+    - logs
+    - queue
+    - var-multigroups
+    - integrations
+    - active-response
+    - agentless
+    - wodles
+
+- name: Create Wazuh indexer persistent data directory
+  ansible.builtin.file:
+    path: "{{ data_root }}/wazuh/indexer"
+    state: directory
+    mode: "0750"
+    owner: 1000  # wazuh-indexer uid in the official image
+    group: 1000
+
+- name: Create Wazuh dashboard persistent data directories
+  ansible.builtin.file:
+    path: "{{ data_root }}/wazuh/dashboard/{{ item }}"
+    state: directory
+    mode: "0750"
+    owner: 1000  # wazuh-dashboard uid in the official image
+    group: 1000
+  loop:
+    - config
+    - custom
+
+- name: Deploy Wazuh cert-generator config
+  ansible.builtin.template:
+    src: cert-config.yml.j2
+    dest: "{{ deploy_root }}/wazuh/cert-config.yml"
+    mode: "0640"
+
+- name: Deploy Wazuh indexer configuration
+  ansible.builtin.template:
+    src: wazuh.indexer.yml.j2
+    dest: "{{ deploy_root }}/wazuh/config/wazuh_indexer/wazuh.indexer.yml"
+    mode: "0640"
+
+- name: Deploy Wazuh dashboard configuration
+  ansible.builtin.template:
+    src: opensearch_dashboards.yml.j2
+    dest: "{{ deploy_root }}/wazuh/config/wazuh_dashboard/opensearch_dashboards.yml"
+    mode: "0640"
+  no_log: true
+
+- name: Deploy Wazuh docker-compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ deploy_root }}/wazuh/docker-compose.yml"
+    mode: "0640"
+  no_log: true
+
+- name: Check whether Wazuh certificates were already generated
+  ansible.builtin.stat:
+    path: "{{ deploy_root }}/wazuh/certs/wazuh.manager/wazuh.manager.pem"
+  register: wazuh_certs
+
+- name: Generate Wazuh certificates (one-shot, persisted under certs/)
+  ansible.builtin.command:
+    cmd: docker compose run --rm generator
+    chdir: "{{ deploy_root }}/wazuh"
+  when: not wazuh_certs.stat.exists
+
+- name: Make generated certificates readable by all container UIDs that mount them
+  ansible.builtin.file:
+    path: "{{ deploy_root }}/wazuh/certs"
+    state: directory
+    recurse: true
+    mode: "u=rwX,g=rX,o=rX"
+  when: not wazuh_certs.stat.exists
+
+- name: Start Wazuh stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ deploy_root }}/wazuh"
+    state: present
+    services:
+      - wazuh.indexer
+      - wazuh.manager
+      - wazuh.dashboard
