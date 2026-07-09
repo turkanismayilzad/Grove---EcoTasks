@@ -5,9 +5,8 @@ containers on a target host, orchestrated via Ansible and driven from
 GitHub Actions. All credentials come from GitHub Actions secrets — none are
 committed to this repository.
 
-Provisioning (creating the VM itself) is **not** handled here — a Terraform
-pipeline for that is coming later. See "Server IP and SSH key" below for how
-this repo is structured to plug into it without rework.
+Provisioning (creating the VM itself) is handled by `../terraform` (Azure).
+See "Server IP and SSH key" below for how the two are wired together.
 
 ## Layout
 
@@ -23,54 +22,56 @@ roles/
   prometheus/                # Prometheus
   grafana/                   # Grafana, pre-wired to the Prometheus datasource
   wazuh/                     # Wazuh indexer, manager, dashboard (single-node)
-.github/workflows/deploy.yml # CI pipeline
+```
+
+CI workflows live at the **repo root** (`../.github/workflows/`), not under
+`ansible/` — GitHub Actions only discovers workflow files (and
+`workflow_call` targets) under the top-level `.github/workflows/` directory:
+
+```
+../.github/workflows/deploy.yml       # this role's CI pipeline (reusable)
+../.github/workflows/infra-plan.yml   # terraform plan on PRs touching terraform/
+../.github/workflows/infra-apply.yml  # terraform apply/destroy, then calls deploy.yml
 ```
 
 ## Server IP and SSH key
 
-There's no provisioning automation yet, so today:
-
-1. **SSH key**: generate a keypair once, out of band —
+1. **SSH key**: generated once, out of band, and already committed at
+   `inventory/id_deploy.pub` (public half only):
    ```bash
    ssh-keygen -t ed25519 -f id_deploy -C deploy@monitoring-stack -N ""
    ```
-   Store the **private** half as the `SSH_PRIVATE_KEY` GitHub secret. The
-   **public** half needs to be manually placed in
-   `~/<SSH_USER>/.ssh/authorized_keys` on the target machine (or however it
-   was created — cloud-init, image bake, manual `ssh-copy-id`, etc.) before
-   this workflow can connect to it.
-2. **Server IP**: set the `SSH_HOST` GitHub secret to the machine's
-   IP/hostname.
+   The **private** half is the `SSH_PRIVATE_KEY` GitHub secret (not
+   committed). The **public** half is passed to Terraform (`../terraform`),
+   which injects it into the VM's `admin_ssh_key` at creation time — so
+   provisioning and this workflow always agree on which key is authorized.
+2. **Server IP**: `../terraform` provisions the VM and outputs its public
+   IP. `infra-apply.yml` reads that output and calls this workflow
+   (`deploy.yml`) via `workflow_call`, passing it as the `server_ip` input:
 
-### Hooking up Terraform later
+   ```yaml
+   jobs:
+     provision:
+       # terraform apply, expose the IP as a job output
+       outputs:
+         server_ip: ${{ steps.tf_output.outputs.ip }}
 
-The workflow (`.github/workflows/deploy.yml`) is deliberately written as a
-[`workflow_call`](https://docs.github.com/en/actions/using-workflows/reusing-workflows)-capable
-reusable workflow with an optional `server_ip` input. When the Terraform
-pipeline exists, it can call this workflow directly and hand it the IP from
-its `terraform output`, no changes needed here:
+     deploy:
+       needs: provision
+       uses: ./.github/workflows/deploy.yml
+       with:
+         server_ip: ${{ needs.provision.outputs.server_ip }}
+       secrets: inherit
+   ```
 
-```yaml
-jobs:
-  provision:
-    # ... terraform apply, expose the IP as a job output ...
-    outputs:
-      server_ip: ${{ steps.tf_output.outputs.ip }}
-
-  deploy:
-    needs: provision
-    uses: ./.github/workflows/deploy.yml
-    with:
-      server_ip: ${{ needs.provision.outputs.server_ip }}
-    secrets: inherit
-```
-
-If `server_ip` is passed in, it wins; otherwise the workflow falls back to
-the static `SSH_HOST` secret. Same idea applies to the SSH key: once
-Terraform provisions the VM, it should inject the *public* key at creation
-time (e.g. `admin_ssh_key` on Azure, `key_name` + user-data on AWS, etc.) —
-`SSH_PRIVATE_KEY` in this repo stays exactly as-is either way, since it's
-generated independently of provisioning.
+   If `server_ip` is passed in, it wins; otherwise the workflow falls back to
+   the static `SSH_HOST` secret (useful for a host provisioned outside
+   Terraform, or a manual `workflow_dispatch` run).
+3. **sudo password**: Terraform's cloud-init sets a password on the `deploy`
+   user (matching `SSH_BECOME_PASSWORD`) and removes the passwordless-sudo
+   default Azure grants the admin user, so `sudo` always prompts. This
+   workflow supplies that password to Ansible as `ansible_become_password`.
+   See `../terraform/README.md` for how the VM and this value are created.
 
 ## Required GitHub Actions secrets
 
@@ -79,9 +80,10 @@ Set these under **Settings → Secrets and variables → Actions** (repo or
 
 | Secret                     | Purpose                                   |
 |-----------------------------|--------------------------------------------|
-| `SSH_HOST`                 | Target server IP/hostname (ignored if `server_ip` is passed into the workflow instead) |
+| `SSH_HOST`                 | Fallback target server IP/hostname, used only if `server_ip` isn't passed into the workflow (e.g. a manual run without Terraform) |
 | `SSH_USER`                 | SSH user Ansible connects as              |
 | `SSH_PRIVATE_KEY`          | Private key for that user — its public half must already be authorized on the target host |
+| `SSH_BECOME_PASSWORD`      | sudo password for `SSH_USER` on the target host (set on the VM by Terraform's cloud-init); used as `ansible_become_password` |
 | `SONARQUBE_DB_PASSWORD`    | Postgres password backing SonarQube       |
 | `SONARQUBE_ADMIN_PASSWORD` | SonarQube admin password (post-install)   |
 | `GRAFANA_ADMIN_USER`       | Grafana admin username (optional, defaults to `admin`) |

@@ -1,0 +1,17 @@
+#cloud-config
+package_update: true
+
+runcmd:
+  # Set a real password for the admin user, matching SSH_BECOME_PASSWORD, so
+  # Ansible can `sudo` via ansible_become_password. SSH login stays key-only
+  # (disable_password_authentication = true on the VM resource); this only
+  # affects local `sudo` prompts.
+  - echo '${admin_username}:${ssh_become_password}' | chpasswd
+  - usermod -aG sudo ${admin_username}
+
+  # Azure's provisioning agent normally grants the admin user password-less
+  # sudo (a NOPASSWD entry under /etc/sudoers.d/). Strip that so sudo always
+  # requires the password set above, then pin down an explicit rule.
+  - grep -rl 'NOPASSWD' /etc/sudoers.d/ 2>/dev/null | xargs -r sed -i 's/NOPASSWD://'
+  - echo '${admin_username} ALL=(ALL) ALL' > /etc/sudoers.d/90-${admin_username}-password-required
+  - chmod 0440 /etc/sudoers.d/90-${admin_username}-password-required

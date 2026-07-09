@@ -40,6 +40,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
 
+    defaults:
+      run:
+        working-directory: ansible
+
     env:
       # --- App/service secrets consumed by group_vars/all.yml via lookup('env', ...) ---
       SONARQUBE_DB_PASSWORD: ${{ secrets.SONARQUBE_DB_PASSWORD }}
@@ -50,6 +54,11 @@ jobs:
       WAZUH_API_PASSWORD: ${{ secrets.WAZUH_API_PASSWORD }}
       WAZUH_INDEXER_PASSWORD: ${{ secrets.WAZUH_INDEXER_PASSWORD }}
       WAZUH_DASHBOARD_PASSWORD: ${{ secrets.WAZUH_DASHBOARD_PASSWORD }}
+
+      # sudo password for the `deploy` user on the target host, set by
+      # Terraform (cloud-init) at provisioning time. Consumed below as
+      # ansible_become_password.
+      SSH_BECOME_PASSWORD: ${{ secrets.SSH_BECOME_PASSWORD }}
 
       # Resolution order: explicit input (e.g. from a Terraform apply step or
       # a manual workflow_dispatch run) wins; otherwise fall back to the
@@ -98,6 +107,7 @@ jobs:
           [monitoring:vars]
           ansible_user=${SSH_USER}
           ansible_ssh_private_key_file=~/.ssh/id_deploy
+          ansible_become_password=${SSH_BECOME_PASSWORD}
           EOF
 
       - name: Run Ansible playbook
