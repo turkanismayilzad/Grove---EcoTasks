@@ -7,33 +7,17 @@ on:
         description: "Target server IP/hostname. Leave blank to fall back to the SSH_HOST secret."
         required: false
         type: string
-  # Lets a future Terraform (or any other provisioning) workflow trigger this
-  # one directly and hand it the freshly-created VM's IP, e.g.:
-  #
-  #   jobs:
-  #     provision:
-  #       ...
-  #       outputs:
-  #         server_ip: ${{ steps.tf_output.outputs.ip }}
-  #     deploy:
-  #       needs: provision
-  #       uses: ./.github/workflows/deploy.yml
-  #       with:
-  #         server_ip: ${{ needs.provision.outputs.server_ip }}
-  #       secrets: inherit
-  #
-  # Until that provisioning workflow exists, server_ip is simply left unset
-  # and this workflow falls back to the static SSH_HOST secret below.
+  # Called directly by .github/workflows/infra-apply.yml after `terraform
+  # apply`, passing the freshly-created VM's IP as server_ip.
   workflow_call:
     inputs:
       server_ip:
         description: "Target server IP/hostname, e.g. passed in from a Terraform apply step."
         required: false
         type: string
-  push:
-    branches: [main]
-    paths:
-      - "**"
+  # Deliberately no push trigger: this workflow only ever runs when
+  # explicitly dispatched (workflow_dispatch) or invoked by infra-apply.yml
+  # (workflow_call) — never automatically on push.
 
 jobs:
   deploy:
