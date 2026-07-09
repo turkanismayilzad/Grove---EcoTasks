@@ -1,0 +1,38 @@
+version: "3.8"
+
+services:
+  sonarqube_db:
+    image: postgres:15
+    container_name: sonarqube_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: {{ sonarqube_db_name }}
+      POSTGRES_USER: {{ sonarqube_db_user }}
+      POSTGRES_PASSWORD: {{ sonarqube_db_password }}
+    volumes:
+      - {{ data_root }}/sonarqube/db:/var/lib/postgresql/data
+    networks:
+      - {{ monitoring_network }}
+
+  sonarqube:
+    image: sonarqube:{{ sonarqube_version }}
+    container_name: sonarqube
+    restart: unless-stopped
+    depends_on:
+      - sonarqube_db
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube_db:5432/{{ sonarqube_db_name }}
+      SONAR_JDBC_USERNAME: {{ sonarqube_db_user }}
+      SONAR_JDBC_PASSWORD: {{ sonarqube_db_password }}
+    ports:
+      - "{{ sonarqube_port }}:9000"
+    volumes:
+      - {{ data_root }}/sonarqube/sonarqube:/opt/sonarqube/data
+      - {{ data_root }}/sonarqube/extensions:/opt/sonarqube/extensions
+      - {{ data_root }}/sonarqube/logs:/opt/sonarqube/logs
+    networks:
+      - {{ monitoring_network }}
+
+networks:
+  {{ monitoring_network }}:
+    external: true

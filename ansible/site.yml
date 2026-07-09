@@ -1,0 +1,10 @@
+---
+- name: Deploy monitoring & security stack (SonarQube, Prometheus, Grafana, Wazuh)
+  hosts: monitoring
+  become: true
+  roles:
+    - common
+    - sonarqube
+    - prometheus
+    - grafana
+    - wazuh

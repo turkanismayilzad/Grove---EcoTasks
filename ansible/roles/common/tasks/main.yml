@@ -1,0 +1,77 @@
+---
+- name: Assert required secrets were provided by the environment
+  ansible.builtin.assert:
+    that:
+      - sonarqube_db_password | length > 0
+      - sonarqube_admin_password | length > 0
+      - grafana_admin_password | length > 0
+      - wazuh_api_password | length > 0
+      - wazuh_indexer_password | length > 0
+      - wazuh_dashboard_password | length > 0
+    fail_msg: >
+      One or more required secrets are empty. Ensure the corresponding
+      GitHub Actions secrets are set and exported as environment variables
+      before running this playbook.
+    quiet: true
+
+- name: Install prerequisite packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - python3-pip
+    state: present
+    update_cache: true
+
+- name: Ensure vm.max_map_count is sufficient (required by SonarQube/Wazuh indexer)
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "262144"
+    state: present
+    reload: true
+
+- name: Add Docker's official GPG key
+  ansible.builtin.apt_key:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    state: present
+
+- name: Add Docker apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [arch={{ ansible_architecture }}] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+    state: present
+    filename: docker
+
+- name: Install Docker Engine and Compose plugin
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+    update_cache: true
+
+- name: Ensure Docker service is running and enabled
+  ansible.builtin.systemd:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Install Docker Python SDK (needed by community.docker modules)
+  ansible.builtin.pip:
+    name:
+      - docker
+      - requests
+    state: present
+
+- name: Create deploy root directory
+  ansible.builtin.file:
+    path: "{{ deploy_root }}"
+    state: directory
+    mode: "0750"
+
+- name: Create shared monitoring Docker network
+  community.docker.docker_network:
+    name: "{{ monitoring_network }}"
+    state: present

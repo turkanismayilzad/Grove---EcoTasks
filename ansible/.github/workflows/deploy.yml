@@ -1,0 +1,104 @@
+name: Deploy monitoring stack
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_ip:
+        description: "Target server IP/hostname. Leave blank to fall back to the SSH_HOST secret."
+        required: false
+        type: string
+  # Lets a future Terraform (or any other provisioning) workflow trigger this
+  # one directly and hand it the freshly-created VM's IP, e.g.:
+  #
+  #   jobs:
+  #     provision:
+  #       ...
+  #       outputs:
+  #         server_ip: ${{ steps.tf_output.outputs.ip }}
+  #     deploy:
+  #       needs: provision
+  #       uses: ./.github/workflows/deploy.yml
+  #       with:
+  #         server_ip: ${{ needs.provision.outputs.server_ip }}
+  #       secrets: inherit
+  #
+  # Until that provisioning workflow exists, server_ip is simply left unset
+  # and this workflow falls back to the static SSH_HOST secret below.
+  workflow_call:
+    inputs:
+      server_ip:
+        description: "Target server IP/hostname, e.g. passed in from a Terraform apply step."
+        required: false
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - "**"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+
+    env:
+      # --- App/service secrets consumed by group_vars/all.yml via lookup('env', ...) ---
+      SONARQUBE_DB_PASSWORD: ${{ secrets.SONARQUBE_DB_PASSWORD }}
+      SONARQUBE_ADMIN_PASSWORD: ${{ secrets.SONARQUBE_ADMIN_PASSWORD }}
+      GRAFANA_ADMIN_USER: ${{ secrets.GRAFANA_ADMIN_USER }}
+      GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+      WAZUH_API_USER: ${{ secrets.WAZUH_API_USER }}
+      WAZUH_API_PASSWORD: ${{ secrets.WAZUH_API_PASSWORD }}
+      WAZUH_INDEXER_PASSWORD: ${{ secrets.WAZUH_INDEXER_PASSWORD }}
+      WAZUH_DASHBOARD_PASSWORD: ${{ secrets.WAZUH_DASHBOARD_PASSWORD }}
+
+      # Resolution order: explicit input (e.g. from a Terraform apply step or
+      # a manual workflow_dispatch run) wins; otherwise fall back to the
+      # static SSH_HOST secret.
+      TARGET_HOST: ${{ inputs.server_ip || secrets.SSH_HOST }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fail fast if no target host is available
+        run: |
+          if [ -z "$TARGET_HOST" ]; then
+            echo "::error::No target host: pass server_ip as a workflow input or set the SSH_HOST secret."
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible
+        run: pip install --upgrade ansible-core
+
+      - name: Install required Ansible collections
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Configure SSH access to target host
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$TARGET_HOST" >> ~/.ssh/known_hosts
+
+      - name: Generate inventory
+        env:
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          cat > inventory/hosts.ini <<EOF
+          [monitoring]
+          monitoring-host ansible_host=${TARGET_HOST}
+
+          [monitoring:vars]
+          ansible_user=${SSH_USER}
+          ansible_ssh_private_key_file=~/.ssh/id_deploy
+          EOF
+
+      - name: Run Ansible playbook
+        run: ansible-playbook site.yml -i inventory/hosts.ini

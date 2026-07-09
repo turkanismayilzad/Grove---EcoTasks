@@ -1,0 +1,35 @@
+---
+- name: Create Grafana deploy directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - "{{ deploy_root }}/grafana"
+    - "{{ deploy_root }}/grafana/provisioning/datasources"
+
+- name: Create Grafana persistent data directory
+  ansible.builtin.file:
+    path: "{{ data_root }}/grafana"
+    state: directory
+    mode: "0750"
+    owner: 472  # grafana uid in the official image
+    group: 472
+
+- name: Deploy Grafana Prometheus datasource provisioning
+  ansible.builtin.template:
+    src: datasource.yml.j2
+    dest: "{{ deploy_root }}/grafana/provisioning/datasources/prometheus.yml"
+    mode: "0640"
+
+- name: Deploy Grafana docker-compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ deploy_root }}/grafana/docker-compose.yml"
+    mode: "0640"
+  no_log: true
+
+- name: Start Grafana stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ deploy_root }}/grafana"
+    state: present
