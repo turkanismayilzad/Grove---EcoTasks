@@ -8,3 +8,5 @@ npm-debug.log*
 .env
 server/.env.local
 client/.env.local
+terraform/ansible/inventory/id_deploy
+terraform/ansible/inventory/id_deploy.pub
