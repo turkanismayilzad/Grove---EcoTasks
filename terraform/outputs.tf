@@ -12,3 +12,14 @@ output "resource_group_name" {
   description = "Resource group holding all provisioned resources."
   value       = azurerm_resource_group.this.name
 }
+
+output "ssh_private_key" {
+  description = <<-EOT
+    Private half of the Terraform-generated deploy keypair, in OpenSSH format.
+    Consumed by the Ansible deploy workflow (which fetches it via
+    `terraform output -raw ssh_private_key`) to SSH into the VM. Never printed
+    in plaintext logs — Terraform masks sensitive outputs.
+  EOT
+  value       = tls_private_key.deploy.private_key_openssh
+  sensitive   = true
+}

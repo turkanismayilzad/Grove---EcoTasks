@@ -1,7 +1,19 @@
+# Deploy keypair, generated and owned entirely by Terraform. The private half
+# lives only in Terraform state (encrypted in the azurerm backend) and is
+# surfaced via the sensitive `ssh_private_key` output for the Ansible deploy
+# workflow. Nothing is ever committed to git. Rotate with:
+#   terraform apply -replace=tls_private_key.deploy
+resource "tls_private_key" "deploy" {
+  algorithm = "RSA"
+  rsa_bits  = 4096
+}
+
 locals {
+  # Prefer an explicit override (var.ssh_public_key) if provided; otherwise use
+  # the Terraform-generated keypair above.
   ssh_public_key = coalesce(
     var.ssh_public_key,
-    trimspace(file("${path.module}/../ansible/inventory/id_deploy.pub"))
+    tls_private_key.deploy.public_key_openssh
   )
 }
 

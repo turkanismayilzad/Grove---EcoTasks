@@ -36,10 +36,10 @@ variable "admin_username" {
 
 variable "ssh_public_key" {
   description = <<-EOT
-    Public half of the deploy keypair, authorized for SSH login as
-    var.admin_username. Defaults to the key already committed at
-    ansible/inventory/id_deploy.pub; override with -var if you rotate keys
-    without editing this file.
+    Optional override for the public half of the deploy keypair authorized for
+    SSH login as var.admin_username. Leave null (the default) to have Terraform
+    generate and manage the keypair itself (see tls_private_key.deploy in
+    main.tf). Only set this if you want to bring your own key.
   EOT
   type        = string
   default     = null
