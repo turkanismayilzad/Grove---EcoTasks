@@ -4,3 +4,7 @@ collections:
     version: ">=3.10.0"
   - name: ansible.posix
     version: ">=1.5.0"
+  # Provides the `yaml` stdout callback configured in ansible.cfg. Not bundled
+  # with bare ansible-core, so it must be installed explicitly.
+  - name: community.general
+    version: ">=8.0.0"
