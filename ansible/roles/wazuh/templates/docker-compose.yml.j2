@@ -6,7 +6,7 @@ services:
     hostname: wazuh-certs-generator
     volumes:
       - {{ deploy_root }}/wazuh/certs:/certificates/
-      - {{ deploy_root }}/wazuh/cert-config.yml:/config/config.yml
+      - {{ deploy_root }}/wazuh/cert-config.yml:/config/certs.yml
     networks:
       - {{ monitoring_network }}
 

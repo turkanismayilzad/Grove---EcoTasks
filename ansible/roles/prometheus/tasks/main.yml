@@ -17,13 +17,13 @@
   ansible.builtin.template:
     src: prometheus.yml.j2
     dest: "{{ deploy_root }}/prometheus/prometheus.yml"
-    mode: "0640"
+    mode: "0644"
 
 - name: Deploy Prometheus docker-compose file
   ansible.builtin.template:
     src: docker-compose.yml.j2
     dest: "{{ deploy_root }}/prometheus/docker-compose.yml"
-    mode: "0640"
+    mode: "0644"
 
 - name: Start Prometheus stack
   community.docker.docker_compose_v2:

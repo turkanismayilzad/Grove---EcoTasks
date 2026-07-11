@@ -49,26 +49,26 @@
   ansible.builtin.template:
     src: cert-config.yml.j2
     dest: "{{ deploy_root }}/wazuh/cert-config.yml"
-    mode: "0640"
+    mode: "0644"
 
 - name: Deploy Wazuh indexer configuration
   ansible.builtin.template:
     src: wazuh.indexer.yml.j2
     dest: "{{ deploy_root }}/wazuh/config/wazuh_indexer/wazuh.indexer.yml"
-    mode: "0640"
+    mode: "0644"
 
 - name: Deploy Wazuh dashboard configuration
   ansible.builtin.template:
     src: opensearch_dashboards.yml.j2
     dest: "{{ deploy_root }}/wazuh/config/wazuh_dashboard/opensearch_dashboards.yml"
-    mode: "0640"
+    mode: "0644"
   no_log: true
 
 - name: Deploy Wazuh docker-compose file
   ansible.builtin.template:
     src: docker-compose.yml.j2
     dest: "{{ deploy_root }}/wazuh/docker-compose.yml"
-    mode: "0640"
+    mode: "0644"
   no_log: true
 
 - name: Check whether Wazuh certificates were already generated
