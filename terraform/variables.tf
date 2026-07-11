@@ -1,7 +1,7 @@
 variable "location" {
   description = "Azure region to provision the VM in."
   type        = string
-  default     = "westeurope"
+  default     = "uaenorth"
 }
 
 variable "resource_group_name" {
@@ -19,7 +19,7 @@ variable "vm_name" {
 variable "vm_size" {
   description = "Azure VM size. The monitoring stack (SonarQube + Prometheus + Grafana + Wazuh) needs real RAM/CPU."
   type        = string
-  default     = "Standard_B2ms" # 2 vCPU / 8 GiB
+  default     = "Standard_D2s_v3" # 2 vCPU / 8 GiB
 }
 
 variable "os_disk_size_gb" {
