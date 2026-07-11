@@ -21,3 +21,8 @@ npm-debug.log*
 .env.local
 server/.env.local
 client/.env.local
+# Deploy keypair is generated and owned by Terraform (tls_private_key.deploy);
+# it lives in Terraform state, never in git. These paths only exist if someone
+# fetches the key locally for ad-hoc Ansible runs.
+ansible/inventory/id_deploy
+ansible/inventory/id_deploy.pub
