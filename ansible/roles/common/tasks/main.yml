@@ -50,9 +50,12 @@
     name: docker
     types: deb
     uris: https://download.docker.com/linux/ubuntu
-    suites: "{{ ansible_distribution_release }}"
+    suites: "{{ ansible_facts['distribution_release'] }}"
     components: stable
-    architectures: "{{ ansible_architecture }}"
+    # Architectures intentionally omitted: apt then uses the host's native
+    # dpkg architecture (e.g. amd64). Do NOT use ansible_architecture here —
+    # it reports the kernel arch (x86_64), which doesn't match Docker's
+    # apt component names (amd64), so no package would be found.
     signed_by: /etc/apt/keyrings/docker.asc
     state: present
     enabled: true
