@@ -24,6 +24,7 @@ interface AuthState {
   init: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, password: string, phone: string) => Promise<void>;
+  resetPassword: (username: string, phone: string, newPassword: string) => Promise<void>;
   logout: () => void;
   refresh: () => Promise<void>;
   updateProfile: (patchBody: Partial<Me>) => Promise<void>;
@@ -51,6 +52,11 @@ export const useAuth = create<AuthState>((set, getState) => ({
   },
   register: async (username, password, phone) => {
     const { token, user } = await post('/auth/register', { username, password, phone });
+    localStorage.setItem('grove_token', token);
+    set({ user });
+  },
+  resetPassword: async (username, phone, newPassword) => {
+    const { token, user } = await post('/auth/forgot-password', { username, phone, newPassword });
     localStorage.setItem('grove_token', token);
     set({ user });
   },

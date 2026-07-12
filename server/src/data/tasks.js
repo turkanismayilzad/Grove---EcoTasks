@@ -21,8 +21,8 @@ export const ECO_TASKS = [
 
 export const WHEELS = {
   yasil: {
-    name: 'Yaşıl Çarx',
-    color: '#22c55e',
+    name: 'Bürünc Çarx',
+    color: '#b45309',
     cost: 500,
     prizes: [
       { label: 'Toxum paketi', weight: 30 },
@@ -32,8 +32,8 @@ export const WHEELS = {
     ],
   },
   mavi: {
-    name: 'Mavi Çarx',
-    color: '#3b82f6',
+    name: 'Gümüş Çarx',
+    color: '#64748b',
     cost: 1000,
     prizes: [
       { label: 'Eko su şüşəsi', weight: 25 },

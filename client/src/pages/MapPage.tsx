@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMapEvents, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMapEvents, useMap, ZoomControl } from 'react-leaflet';
 import L from 'leaflet';
 import Header from '../components/Header';
 import { get, post, fileToDataUrl } from '../lib/api';
@@ -45,10 +45,54 @@ function InvalidateOnMount() {
   return null;
 }
 
+// Search box that pans the map to a place using OpenStreetMap's geocoder.
+function SearchBox({ placeholder, notFound }: { placeholder: string; notFound: string }) {
+  const map = useMap();
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  async function search(e: React.FormEvent) {
+    e.preventDefault();
+    if (!q.trim()) return;
+    setBusy(true);
+    setMsg('');
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      if (data[0]) {
+        map.setView([parseFloat(data[0].lat), parseFloat(data[0].lon)], 15);
+      } else {
+        setMsg(notFound);
+      }
+    } catch {
+      setMsg(notFound);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={search} className="absolute left-3 right-3 top-3 z-[500] flex gap-2">
+      <input
+        className="flex-1 rounded-full border bg-white/95 px-4 py-2 text-sm shadow outline-none"
+        placeholder={placeholder}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      <button type="submit" disabled={busy} className="rounded-full bg-grove-500 px-4 text-sm font-bold text-white shadow disabled:opacity-50">
+        {busy ? '...' : '🔍'}
+      </button>
+      {msg && <span className="absolute left-0 top-11 rounded bg-slate-900 px-2 py-1 text-xs text-white">{msg}</span>}
+    </form>
+  );
+}
+
 export default function MapPage() {
   const t = useT();
   const { setBalance, refresh } = useAuth();
   const [problems, setProblems] = useState<Problem[]>([]);
+  const [picking, setPicking] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [draft, setDraft] = useState<{ lat: number; lng: number } | null>(null);
   const [title, setTitle] = useState('');
@@ -72,11 +116,21 @@ export default function MapPage() {
     setTimeout(() => setToast(''), 2500);
   }
 
-  function openForm() {
+  // Step 1: enter picking mode — the user taps the map to drop the pin.
+  function startReport() {
     setDraft(null);
     setTitle('');
     setDesc('');
     setPhoto('');
+    setShowForm(false);
+    setPicking(true);
+    flash(t('pickLocation'));
+  }
+
+  // Step 2: pin dropped — open the details form.
+  function onPick(lat: number, lng: number) {
+    setDraft({ lat, lng });
+    setPicking(false);
     setShowForm(true);
   }
 
@@ -136,10 +190,12 @@ export default function MapPage() {
 
       {/* Fixed viewport-based height so Leaflet always has a real size. */}
       <div className="relative w-full" style={{ height: 'calc(100vh - 121px)' }}>
-        <MapContainer center={[40.3777, 49.892]} zoom={12} className="h-full w-full" scrollWheelZoom>
+        <MapContainer center={[40.3777, 49.892]} zoom={12} className="h-full w-full" scrollWheelZoom zoomControl={false}>
           <InvalidateOnMount />
+          <ZoomControl position="topright" />
+          <SearchBox placeholder={t('mapSearchPlaceholder')} notFound={t('placeNotFound')} />
           <TileLayer attribution="&copy; OpenStreetMap" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-          {showForm && <ClickCatcher onPick={(lat, lng) => setDraft({ lat, lng })} />}
+          {picking && <ClickCatcher onPick={onPick} />}
           {draft && <Marker position={[draft.lat, draft.lng]} />}
           {problems.map((p) => (
             <Marker key={p._id} position={[p.lat, p.lng]} icon={pinIcon(p.status)}>
@@ -167,9 +223,21 @@ export default function MapPage() {
           ))}
         </MapContainer>
 
-        {!showForm && (
+        {/* Picking banner — tap the map to drop the pin. */}
+        {picking && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[400] flex justify-center">
+            <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-slate-900 px-5 py-2 text-sm font-medium text-white shadow-lg">
+              {t('pickLocation')}
+              <button onClick={() => setPicking(false)} className="font-bold text-slate-300">
+                {t('cancel')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!picking && !showForm && (
           <button
-            onClick={openForm}
+            onClick={startReport}
             className="absolute bottom-4 right-4 z-[400] rounded-full bg-grove-500 px-5 py-3 font-bold text-white shadow-lg active:bg-grove-600"
           >
             ＋ {t('reportProblem')}
@@ -183,9 +251,12 @@ export default function MapPage() {
           <div className="absolute inset-0 bg-black/40" onClick={() => setShowForm(false)} />
           <div className="relative z-10 w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl">
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-300" />
-            <p className={`mb-3 text-sm font-medium ${draft ? 'text-grove-600' : 'text-slate-500'}`}>
-              {draft ? t('pointPicked') : t('pickLocation')}
-            </p>
+            <div className="mb-3 flex items-center justify-between">
+              <p className="text-sm font-medium text-grove-600">{t('pointPicked')}</p>
+              <button onClick={startReport} className="text-xs font-semibold text-slate-500 underline">
+                {t('pickLocation')}
+              </button>
+            </div>
             <input
               className="mb-2 w-full rounded-xl border px-3 py-2.5 outline-none focus:border-grove-500"
               placeholder={t('title')}
@@ -199,19 +270,32 @@ export default function MapPage() {
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
             />
-            <label className="mb-3 flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-grove-300 px-3 py-2.5 text-sm text-grove-600">
-              📷 {photo ? t('photoSelected') : t('addPhotoRequired')}
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (f) setPhoto(await fileToDataUrl(f));
-                }}
-              />
-            </label>
+            {photo ? (
+              <div className="relative mb-3">
+                <img src={photo} alt="" className="max-h-40 w-full rounded-xl object-cover" />
+                <button
+                  onClick={() => setPhoto('')}
+                  className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-sm font-bold text-white"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <label className="mb-3 flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-grove-300 px-3 py-2.5 text-sm text-grove-600">
+                📷 {t('addPhotoRequired')}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (f) setPhoto(await fileToDataUrl(f));
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            )}
             <div className="flex gap-2">
               <button onClick={() => setShowForm(false)} className="flex-1 rounded-xl border py-2.5 font-semibold">
                 {t('cancel')}

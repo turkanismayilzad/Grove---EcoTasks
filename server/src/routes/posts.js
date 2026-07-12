@@ -25,6 +25,21 @@ router.post('/', auth, async (req, res) => {
   res.status(201).json({ post: shape(post, req.user._id) });
 });
 
+// PATCH /api/posts/:id { text, image } — edit own post
+router.patch('/:id', auth, async (req, res) => {
+  const post = await Post.findById(req.params.id);
+  if (!post) return res.status(404).json({ error: 'Paylaşım tapılmadı' });
+  if (String(post.author) !== String(req.user._id)) return res.status(403).json({ error: 'İcazə yoxdur' });
+  const { text, image } = req.body;
+  if (text !== undefined) post.text = text;
+  if (image !== undefined) post.image = image;
+  if (!post.text && !post.image) return res.status(400).json({ error: 'Mətn və ya şəkil tələb olunur' });
+  await post.save();
+  await post.populate('author', 'username avatar');
+  await post.populate('comments.author', 'username avatar');
+  res.json({ post: shape(post, req.user._id) });
+});
+
 // DELETE /api/posts/:id — only own posts
 router.delete('/:id', auth, async (req, res) => {
   const post = await Post.findById(req.params.id);

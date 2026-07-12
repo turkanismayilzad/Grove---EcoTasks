@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Header from '../components/Header';
 import { get, post } from '../lib/api';
 import { useAuth } from '../store/auth';
-import { useT } from '../lib/i18n';
+import { useT, useTimeAgo } from '../lib/i18n';
 
 interface Notif {
   _id: string;
@@ -16,6 +17,7 @@ interface Notif {
 
 export default function Notifications() {
   const t = useT();
+  const timeAgo = useTimeAgo();
   const { refresh } = useAuth();
   const [items, setItems] = useState<Notif[]>([]);
 
@@ -48,25 +50,38 @@ export default function Notifications() {
       <div className="p-4">
         {items.length === 0 && <p className="text-center text-sm text-slate-400">{t('noNotifications')}</p>}
         <div className="space-y-2">
-          {items.map((n) => (
-            <div key={n._id} className={`flex items-center gap-3 rounded-xl border p-3 ${n.read ? 'bg-white' : 'bg-grove-50'}`}>
-              <span className="text-xl">{icon[n.type] || '🔔'}</span>
-              <div className="flex-1">
-                <p className="text-sm">{n.message}</p>
-                <p className="text-[10px] text-slate-400">{new Date(n.createdAt).toLocaleString('az')}</p>
-              </div>
-              {n.type === 'follow_request' && n.from && (
-                <div className="flex gap-1">
-                  <button onClick={() => respond(n.from!._id, 'accept')} className="rounded-lg bg-grove-500 px-2 py-1 text-xs font-bold text-white">
-                    {t('accept')}
-                  </button>
-                  <button onClick={() => respond(n.from!._id, 'reject')} className="rounded-lg border px-2 py-1 text-xs">
-                    {t('reject')}
-                  </button>
+          {items.map((n) => {
+            // Notifications that reference another user open that user's profile.
+            const link = n.from?.username ? `/u/${n.from.username}` : null;
+            const body = (
+              <>
+                <span className="text-xl">{icon[n.type] || '🔔'}</span>
+                <div className="flex-1">
+                  <p className="text-sm">{n.message}</p>
+                  <p className="text-[10px] text-slate-400">{timeAgo(n.createdAt)}</p>
                 </div>
-              )}
-            </div>
-          ))}
+              </>
+            );
+            return (
+              <div key={n._id} className={`flex items-center gap-3 rounded-xl border p-3 ${n.read ? 'bg-white' : 'bg-grove-50'}`}>
+                {link ? (
+                  <Link to={link} className="flex flex-1 items-center gap-3">{body}</Link>
+                ) : (
+                  <div className="flex flex-1 items-center gap-3">{body}</div>
+                )}
+                {n.type === 'follow_request' && n.from && (
+                  <div className="flex gap-1">
+                    <button onClick={() => respond(n.from!._id, 'accept')} className="rounded-lg bg-grove-500 px-2 py-1 text-xs font-bold text-white">
+                      {t('accept')}
+                    </button>
+                    <button onClick={() => respond(n.from!._id, 'reject')} className="rounded-lg border px-2 py-1 text-xs">
+                      {t('reject')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

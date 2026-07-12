@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/Header';
-import { get, post, del, fileToDataUrl } from '../lib/api';
+import { get, post, patch, del, fileToDataUrl } from '../lib/api';
 import { useAuth } from '../store/auth';
-import { useT } from '../lib/i18n';
+import { useT, useTimeAgo } from '../lib/i18n';
 
 interface Comment { _id: string; text: string; author: { username: string } }
 interface Post {
@@ -19,6 +19,7 @@ interface Post {
 
 export default function Feed() {
   const t = useT();
+  const timeAgo = useTimeAgo();
   const { user } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
   const [text, setText] = useState('');
@@ -26,6 +27,8 @@ export default function Feed() {
   const [busy, setBusy] = useState(false);
   const [commentFor, setCommentFor] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
 
   async function load() {
     const { posts } = await get('/posts');
@@ -58,12 +61,22 @@ export default function Feed() {
     const { post: updated } = await post(`/posts/${id}/comment`, { text: commentText });
     setPosts((ps) => ps.map((p) => (p.id === id ? updated : p)));
     setCommentText('');
-    setCommentFor(null);
   }
 
   async function remove(id: string) {
     await del(`/posts/${id}`);
     setPosts((ps) => ps.filter((p) => p.id !== id));
+  }
+
+  function startEdit(p: Post) {
+    setEditId(p.id);
+    setEditText(p.text);
+  }
+
+  async function saveEdit(id: string) {
+    const { post: updated } = await patch(`/posts/${id}`, { text: editText });
+    setPosts((ps) => ps.map((p) => (p.id === id ? updated : p)));
+    setEditId(null);
   }
 
   return (
@@ -78,10 +91,21 @@ export default function Feed() {
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          {image && <img src={image} alt="" className="mt-2 max-h-40 rounded-xl object-cover" />}
-          <div className="mt-2 flex items-center justify-between">
-            <label className="cursor-pointer text-sm text-grove-600">
-              📷 {t('image')}
+          {image ? (
+            <div className="relative mt-2">
+              <img src={image} alt="" className="max-h-60 w-full rounded-xl object-cover" />
+              <button
+                onClick={() => setImage('')}
+                className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-sm font-bold text-white"
+                aria-label={t('removeImage')}
+              >
+                ✕
+              </button>
+            </div>
+          ) : (
+            <label className="mt-2 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-grove-300 py-6 text-sm text-grove-600">
+              <span className="text-2xl">📷</span>
+              {t('addImage')}
               <input
                 type="file"
                 accept="image/*"
@@ -89,9 +113,12 @@ export default function Feed() {
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (f) setImage(await fileToDataUrl(f));
+                  e.target.value = '';
                 }}
               />
             </label>
+          )}
+          <div className="mt-2 flex items-center justify-end">
             <button onClick={submit} disabled={busy} className="rounded-xl bg-grove-500 px-4 py-1.5 text-sm font-bold text-white disabled:opacity-50">
               {t('share')}
             </button>
@@ -107,11 +134,30 @@ export default function Feed() {
                   {p.author.avatar ? <img src={p.author.avatar} className="h-8 w-8 rounded-full object-cover" /> : p.author.username[0].toUpperCase()}
                 </Link>
                 <Link to={`/u/${p.author.username}`} className="text-sm font-semibold">{p.author.username}</Link>
+                <span className="text-[10px] text-slate-400">· {timeAgo(p.createdAt)}</span>
                 {p.author._id === user?.id && (
-                  <button onClick={() => remove(p.id)} className="ml-auto text-xs text-red-400">{t('delete')}</button>
+                  <div className="ml-auto flex gap-2">
+                    <button onClick={() => startEdit(p)} className="text-xs text-slate-400">{t('edit')}</button>
+                    <button onClick={() => remove(p.id)} className="text-xs text-red-400">{t('delete')}</button>
+                  </div>
                 )}
               </div>
-              {p.text && <p className="mb-2 text-sm">{p.text}</p>}
+              {editId === p.id ? (
+                <div className="mb-2">
+                  <textarea
+                    className="w-full resize-none rounded-lg border px-2 py-1 text-sm"
+                    rows={2}
+                    value={editText}
+                    onChange={(e) => setEditText(e.target.value)}
+                  />
+                  <div className="mt-1 flex gap-2">
+                    <button onClick={() => saveEdit(p.id)} className="rounded-lg bg-grove-500 px-3 py-1 text-xs font-bold text-white">{t('save')}</button>
+                    <button onClick={() => setEditId(null)} className="rounded-lg border px-3 py-1 text-xs">{t('cancel')}</button>
+                  </div>
+                </div>
+              ) : (
+                p.text && <p className="mb-2 text-sm">{p.text}</p>
+              )}
               {p.image && <img src={p.image} alt="" className="mb-2 max-h-72 w-full rounded-xl object-cover" />}
               <div className="flex items-center gap-4 text-sm">
                 <button onClick={() => toggleLeaf(p.id)} className={p.leafed ? 'font-bold text-grove-600' : 'text-slate-500'}>
@@ -121,26 +167,28 @@ export default function Feed() {
                   💬 {p.comments.length}
                 </button>
               </div>
-              {p.comments.length > 0 && (
-                <div className="mt-2 space-y-1 border-t pt-2">
-                  {p.comments.map((c) => (
-                    <p key={c._id} className="text-xs">
-                      <span className="font-semibold">{c.author?.username}</span> {c.text}
-                    </p>
-                  ))}
-                </div>
-              )}
               {commentFor === p.id && (
-                <div className="mt-2 flex gap-2">
-                  <input
-                    className="flex-1 rounded-lg border px-2 py-1 text-sm"
-                    placeholder={t('writeComment')}
-                    value={commentText}
-                    onChange={(e) => setCommentText(e.target.value)}
-                  />
-                  <button onClick={() => addComment(p.id)} className="rounded-lg bg-grove-500 px-3 text-sm font-bold text-white">
-                    {t('send')}
-                  </button>
+                <div className="mt-2 border-t pt-2">
+                  {p.comments.length > 0 && (
+                    <div className="mb-2 space-y-1">
+                      {p.comments.map((c) => (
+                        <p key={c._id} className="text-xs">
+                          <span className="font-semibold">{c.author?.username}</span> {c.text}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      className="flex-1 rounded-lg border px-2 py-1 text-sm"
+                      placeholder={t('writeComment')}
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                    />
+                    <button onClick={() => addComment(p.id)} className="rounded-lg bg-grove-500 px-3 text-sm font-bold text-white">
+                      {t('send')}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

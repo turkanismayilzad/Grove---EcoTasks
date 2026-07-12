@@ -3,10 +3,18 @@ import { useAuth } from '../store/auth';
 import { useT } from '../lib/i18n';
 import LangToggle from '../components/LangToggle';
 
+type Mode = 'login' | 'register' | 'forgot';
+
+// Keep only digits, allowing a single leading + for the country code.
+function sanitizePhone(v: string) {
+  const plus = v.trimStart().startsWith('+') ? '+' : '';
+  return plus + v.replace(/[^0-9]/g, '');
+}
+
 export default function Login() {
   const t = useT();
-  const { login, register } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const { login, register, resetPassword } = useAuth();
+  const [mode, setMode] = useState<Mode>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
@@ -19,7 +27,8 @@ export default function Login() {
     setBusy(true);
     try {
       if (mode === 'login') await login(username, password);
-      else await register(username, password, phone);
+      else if (mode === 'register') await register(username, password, phone);
+      else await resetPassword(username, phone, password);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -27,12 +36,18 @@ export default function Login() {
     }
   }
 
+  function switchMode(m: Mode) {
+    setMode(m);
+    setError('');
+    setPassword('');
+  }
+
   return (
-    <div className="app-shell px-6">
+    <div className="app-shell overflow-y-auto px-6">
       <div className="flex justify-end pt-4">
         <LangToggle />
       </div>
-      <div className="flex flex-1 flex-col justify-center">
+      <div className="flex flex-1 flex-col justify-center py-6">
         <div className="mb-8 text-center">
           <div className="text-6xl">🌿</div>
           <h1 className="mt-2 text-3xl font-extrabold text-grove-700">Grove</h1>
@@ -47,39 +62,74 @@ export default function Login() {
             onChange={(e) => setUsername(e.target.value)}
             autoCapitalize="none"
           />
-          <input
-            className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
-            placeholder={t('password')}
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          {mode === 'register' && (
+
+          {mode !== 'forgot' && (
             <input
               className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
-              placeholder={t('phoneOptional')}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              placeholder={t('password')}
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
             />
           )}
+
+          {(mode === 'register' || mode === 'forgot') && (
+            <input
+              className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
+              placeholder={mode === 'forgot' ? t('phone') : t('phoneOptional')}
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(sanitizePhone(e.target.value))}
+            />
+          )}
+
+          {mode === 'forgot' && (
+            <input
+              className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
+              placeholder={t('newPassword')}
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+
+          {(mode === 'register' || mode === 'forgot') && (
+            <p className="px-1 text-xs text-slate-400">{t('passwordRule')}</p>
+          )}
+
           {error && <p className="text-sm text-red-500">{error}</p>}
           <button
             disabled={busy}
             className="w-full rounded-xl bg-grove-500 py-3 font-bold text-white active:bg-grove-600 disabled:opacity-60"
           >
-            {busy ? '...' : mode === 'login' ? t('login') : t('register')}
+            {busy ? '...' : mode === 'login' ? t('login') : mode === 'register' ? t('register') : t('resetPassword')}
           </button>
         </form>
 
-        <button
-          onClick={() => {
-            setMode(mode === 'login' ? 'register' : 'login');
-            setError('');
-          }}
-          className="mt-4 w-full text-center text-sm text-grove-600"
-        >
-          {mode === 'login' ? t('noAccount') : t('haveAccount')}
-        </button>
+        {mode === 'login' && (
+          <button onClick={() => switchMode('forgot')} className="mt-3 w-full text-center text-sm text-slate-500">
+            {t('forgotPassword')}
+          </button>
+        )}
+
+        {mode === 'forgot' ? (
+          <button onClick={() => switchMode('login')} className="mt-4 w-full text-center text-sm text-grove-600">
+            {t('backToLogin')}
+          </button>
+        ) : (
+          <button
+            onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}
+            className="mt-4 w-full text-center text-sm text-grove-600"
+          >
+            {mode === 'login' ? t('noAccount') : t('haveAccount')}
+          </button>
+        )}
+
+        <div className="mt-6 rounded-2xl border bg-white p-4">
+          <h2 className="text-sm font-bold text-grove-700">{t('aboutTitle')}</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">{t('aboutBody')}</p>
+        </div>
 
         <p className="mt-6 text-center text-xs text-slate-400">{t('demoHint')}</p>
       </div>

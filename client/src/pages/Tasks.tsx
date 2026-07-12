@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Header from '../components/Header';
 import { get, post, fileToDataUrl } from '../lib/api';
 import { useAuth } from '../store/auth';
-import { useT } from '../lib/i18n';
+import { useT, useI18n } from '../lib/i18n';
 
 interface Task {
   id: string;
@@ -16,6 +16,7 @@ interface Task {
 
 export default function Tasks() {
   const t = useT();
+  const lang = useI18n((s) => s.lang);
   const { setBalance, refresh } = useAuth();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [days, setDays] = useState<string[]>([]);
@@ -61,7 +62,11 @@ export default function Tasks() {
   }
 
   const doneCount = tasks.filter((t) => t.completed).length;
-  const monthDays = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+  const now = new Date();
+  const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const monthPrefix = now.toISOString().slice(0, 7); // YYYY-MM, matches server day keys
+  const todayNum = now.getDate();
+  const monthLabel = now.toLocaleDateString(lang === 'az' ? 'az-AZ' : 'en-US', { month: 'long', year: 'numeric' });
 
   return (
     <div>
@@ -102,14 +107,21 @@ export default function Tasks() {
           ))}
         </div>
 
-        <h2 className="mb-2 mt-6 text-sm font-bold text-slate-600">{t('monthlyStreak')}</h2>
+        <div className="mb-2 mt-6 flex items-baseline justify-between">
+          <h2 className="text-sm font-bold text-slate-600">{t('monthlyStreak')}</h2>
+          <span className="text-xs font-medium capitalize text-slate-400">{monthLabel}</span>
+        </div>
         <div className="grid grid-cols-7 gap-1">
           {Array.from({ length: monthDays }, (_, i) => {
             const d = String(i + 1).padStart(2, '0');
-            const dayStr = `${new Date().toISOString().slice(0, 7)}-${d}`;
+            const dayStr = `${monthPrefix}-${d}`;
             const active = days.includes(dayStr);
+            const isToday = i + 1 === todayNum;
             return (
-              <div key={i} className={`flex aspect-square items-center justify-center rounded-lg text-xs ${active ? 'bg-grove-500 font-bold text-white' : 'bg-slate-100 text-slate-400'}`}>
+              <div
+                key={i}
+                className={`flex aspect-square items-center justify-center rounded-lg text-xs ${active ? 'bg-grove-500 font-bold text-white' : 'bg-slate-100 text-slate-400'} ${isToday ? 'ring-2 ring-grove-600 ring-offset-1' : ''}`}
+              >
                 {i + 1}
               </div>
             );

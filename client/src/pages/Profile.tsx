@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import Header from '../components/Header';
 import LangToggle from '../components/LangToggle';
-import { get, post, fileToDataUrl } from '../lib/api';
+import { get, post, patch, del, fileToDataUrl } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useT, tierKey } from '../lib/i18n';
 
@@ -18,6 +18,11 @@ export default function Profile() {
   const [rel, setRel] = useState<any>({});
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState('');
+  const [editUsername, setEditUsername] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [error, setError] = useState('');
+  const [editPostId, setEditPostId] = useState<string | null>(null);
+  const [editPostText, setEditPostText] = useState('');
 
   async function load() {
     const uname = username || user!.username;
@@ -26,6 +31,7 @@ export default function Profile() {
     setPosts(d.posts);
     setRel(d.relationship);
     setBio(d.profile.bio || '');
+    setEditUsername(d.profile.username || '');
   }
   useEffect(() => {
     load();
@@ -45,6 +51,34 @@ export default function Profile() {
     const f = e.target.files?.[0];
     if (f) await updateProfile({ avatar: await fileToDataUrl(f) });
     await load();
+  }
+
+  async function saveProfile() {
+    setError('');
+    const body: any = { bio };
+    if (editUsername && editUsername.toLowerCase() !== profile.username) body.username = editUsername;
+    if (newPassword) body.password = newPassword;
+    try {
+      await updateProfile(body);
+      setEditing(false);
+      setNewPassword('');
+      // Username may have changed — navigate to the canonical self route.
+      if (body.username) nav('/profile', { replace: true });
+      else await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  async function removePost(id: string) {
+    await del(`/posts/${id}`);
+    setPosts((ps) => ps.filter((p) => p._id !== id));
+  }
+
+  async function savePost(id: string) {
+    const { post: updated } = await patch(`/posts/${id}`, { text: editPostText });
+    setPosts((ps) => ps.map((p) => (p._id === id ? { ...p, text: updated.text } : p)));
+    setEditPostId(null);
   }
 
   if (!profile) return <div className="p-8 text-center">{t('loading')}</div>;
@@ -67,19 +101,44 @@ export default function Profile() {
           <div className="flex-1">
             <h2 className="text-xl font-bold">{profile.username} {profile.isPrivate && '🔒'}</h2>
             <p className="text-xs text-slate-500">{t(tierKey(profile.tier))}</p>
+            {/* Phone is private — the server only returns it to the account owner. */}
             {profile.phone && <p className="text-xs text-slate-400">📞 {profile.phone}</p>}
           </div>
         </div>
 
         {editing ? (
-          <div className="mt-3">
-            <textarea className="w-full rounded-xl border px-3 py-2 text-sm" rows={2} value={bio} onChange={(e) => setBio(e.target.value)} />
-            <button
-              onClick={async () => { await updateProfile({ bio }); setEditing(false); await load(); }}
-              className="mt-2 rounded-xl bg-grove-500 px-4 py-1.5 text-sm font-bold text-white"
-            >
-              {t('save')}
-            </button>
+          <div className="mt-3 space-y-2">
+            <div>
+              <label className="text-xs text-slate-500">{t('changeUsername')}</label>
+              <input
+                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                value={editUsername}
+                autoCapitalize="none"
+                onChange={(e) => setEditUsername(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500">{t('changePassword')}</label>
+              <input
+                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500">{t('bioLabel')}</label>
+              <textarea className="mt-1 w-full rounded-xl border px-3 py-2 text-sm" rows={2} value={bio} onChange={(e) => setBio(e.target.value)} />
+            </div>
+            {error && <p className="text-sm text-red-500">{error}</p>}
+            <div className="flex gap-2">
+              <button onClick={saveProfile} className="rounded-xl bg-grove-500 px-4 py-1.5 text-sm font-bold text-white">
+                {t('save')}
+              </button>
+              <button onClick={() => { setEditing(false); setError(''); }} className="rounded-xl border px-4 py-1.5 text-sm font-semibold">
+                {t('cancel')}
+              </button>
+            </div>
           </div>
         ) : (
           profile.bio && <p className="mt-3 text-sm">{profile.bio}</p>
@@ -130,7 +189,23 @@ export default function Profile() {
           <div className="space-y-3">
             {posts.map((p) => (
               <div key={p._id} className="rounded-2xl border bg-white p-3">
-                {p.text && <p className="text-sm">{p.text}</p>}
+                {rel.isSelf && (
+                  <div className="mb-1 flex justify-end gap-2">
+                    <button onClick={() => { setEditPostId(p._id); setEditPostText(p.text || ''); }} className="text-xs text-slate-400">{t('edit')}</button>
+                    <button onClick={() => removePost(p._id)} className="text-xs text-red-400">{t('delete')}</button>
+                  </div>
+                )}
+                {editPostId === p._id ? (
+                  <div>
+                    <textarea className="w-full resize-none rounded-lg border px-2 py-1 text-sm" rows={2} value={editPostText} onChange={(e) => setEditPostText(e.target.value)} />
+                    <div className="mt-1 flex gap-2">
+                      <button onClick={() => savePost(p._id)} className="rounded-lg bg-grove-500 px-3 py-1 text-xs font-bold text-white">{t('save')}</button>
+                      <button onClick={() => setEditPostId(null)} className="rounded-lg border px-3 py-1 text-xs">{t('cancel')}</button>
+                    </div>
+                  </div>
+                ) : (
+                  p.text && <p className="text-sm">{p.text}</p>
+                )}
                 {p.image && <img src={p.image} className="mt-2 max-h-60 w-full rounded-xl object-cover" />}
                 <p className="mt-1 text-[10px] text-slate-400">🍃 {p.leaves?.length ?? 0} · 💬 {p.comments?.length ?? 0}</p>
               </div>
