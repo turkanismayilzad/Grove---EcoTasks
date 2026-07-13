@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import Header from '../components/Header';
 import LangToggle from '../components/LangToggle';
-import { get, post, patch, del, fileToDataUrl } from '../lib/api';
+import { ProfileSkeleton } from '../components/Skeleton';
+import { get, post, patch, del, fileToDataUrl, ACCEPT_IMAGE, isAllowedImage } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useT, tierKey } from '../lib/i18n';
 
@@ -23,6 +24,13 @@ export default function Profile() {
   const [error, setError] = useState('');
   const [editPostId, setEditPostId] = useState<string | null>(null);
   const [editPostText, setEditPostText] = useState('');
+  const [editPostImage, setEditPostImage] = useState('');
+  const [imgError, setImgError] = useState('');
+
+  function rejectImage() {
+    setImgError(t('invalidImageType'));
+    setTimeout(() => setImgError(''), 2500);
+  }
 
   async function load() {
     const uname = username || user!.username;
@@ -34,6 +42,7 @@ export default function Profile() {
     setEditUsername(d.profile.username || '');
   }
   useEffect(() => {
+    setProfile(null); // show the skeleton while switching between profiles
     load();
   }, [username]);
 
@@ -49,7 +58,10 @@ export default function Profile() {
 
   async function onAvatar(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
-    if (f) await updateProfile({ avatar: await fileToDataUrl(f) });
+    e.target.value = '';
+    if (!f) return;
+    if (!isAllowedImage(f)) return rejectImage();
+    await updateProfile({ avatar: await fileToDataUrl(f) });
     await load();
   }
 
@@ -76,12 +88,19 @@ export default function Profile() {
   }
 
   async function savePost(id: string) {
-    const { post: updated } = await patch(`/posts/${id}`, { text: editPostText });
-    setPosts((ps) => ps.map((p) => (p._id === id ? { ...p, text: updated.text } : p)));
+    const { post: updated } = await patch(`/posts/${id}`, { text: editPostText, image: editPostImage });
+    setPosts((ps) => ps.map((p) => (p._id === id ? { ...p, text: updated.text, image: updated.image } : p)));
     setEditPostId(null);
   }
 
-  if (!profile) return <div className="p-8 text-center">{t('loading')}</div>;
+  if (!profile) {
+    return (
+      <div>
+        <Header title={t('profile')} />
+        <ProfileSkeleton />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -96,7 +115,7 @@ export default function Profile() {
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-grove-500 text-2xl font-bold text-white">
               {profile.avatar ? <img src={profile.avatar} className="h-20 w-20 rounded-full object-cover" /> : profile.username[0].toUpperCase()}
             </div>
-            {isSelfRoute && <input type="file" accept="image/*" className="hidden" onChange={onAvatar} />}
+            {isSelfRoute && <input type="file" accept={ACCEPT_IMAGE} className="hidden" onChange={onAvatar} />}
           </label>
           <div className="flex-1">
             <h2 className="text-xl font-bold">{profile.username} {profile.isPrivate && '🔒'}</h2>
@@ -191,13 +210,41 @@ export default function Profile() {
               <div key={p._id} className="rounded-2xl border bg-white p-3">
                 {rel.isSelf && (
                   <div className="mb-1 flex justify-end gap-2">
-                    <button onClick={() => { setEditPostId(p._id); setEditPostText(p.text || ''); }} className="text-xs text-slate-400">{t('edit')}</button>
+                    <button onClick={() => { setEditPostId(p._id); setEditPostText(p.text || ''); setEditPostImage(p.image || ''); }} className="text-xs text-slate-400">{t('edit')}</button>
                     <button onClick={() => removePost(p._id)} className="text-xs text-red-400">{t('delete')}</button>
                   </div>
                 )}
                 {editPostId === p._id ? (
                   <div>
                     <textarea className="w-full resize-none rounded-lg border px-2 py-1 text-sm" rows={2} value={editPostText} onChange={(e) => setEditPostText(e.target.value)} />
+                    {editPostImage ? (
+                      <div className="relative mt-2">
+                        <img src={editPostImage} className="max-h-60 w-full rounded-xl object-cover" />
+                        <button
+                          onClick={() => setEditPostImage('')}
+                          className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-sm font-bold text-white"
+                          aria-label={t('removeImage')}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="mt-2 flex cursor-pointer items-center justify-center gap-1 rounded-xl border-2 border-dashed border-grove-300 py-4 text-sm text-grove-600">
+                        📷 {t('addImage')}
+                        <input
+                          type="file"
+                          accept={ACCEPT_IMAGE}
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            if (!isAllowedImage(f)) return rejectImage();
+                            setEditPostImage(await fileToDataUrl(f));
+                          }}
+                        />
+                      </label>
+                    )}
                     <div className="mt-1 flex gap-2">
                       <button onClick={() => savePost(p._id)} className="rounded-lg bg-grove-500 px-3 py-1 text-xs font-bold text-white">{t('save')}</button>
                       <button onClick={() => setEditPostId(null)} className="rounded-lg border px-3 py-1 text-xs">{t('cancel')}</button>
@@ -206,13 +253,19 @@ export default function Profile() {
                 ) : (
                   p.text && <p className="text-sm">{p.text}</p>
                 )}
-                {p.image && <img src={p.image} className="mt-2 max-h-60 w-full rounded-xl object-cover" />}
+                {editPostId !== p._id && p.image && <img src={p.image} className="mt-2 max-h-60 w-full rounded-xl object-cover" />}
                 <p className="mt-1 text-[10px] text-slate-400">🍃 {p.leaves?.length ?? 0} · 💬 {p.comments?.length ?? 0}</p>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {imgError && (
+        <div className="fixed bottom-20 left-1/2 z-20 -translate-x-1/2 rounded-full bg-red-600 px-5 py-2 text-sm font-bold text-white shadow-lg">
+          {imgError}
+        </div>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import Post from '../models/Post.js';
 import Notification from '../models/Notification.js';
 import { auth } from '../middleware/auth.js';
+import { isAllowedImage, IMAGE_ERROR } from '../lib/image.js';
 
 const router = Router();
 
@@ -20,6 +21,7 @@ router.get('/', auth, async (req, res) => {
 router.post('/', auth, async (req, res) => {
   const { text, image } = req.body;
   if (!text && !image) return res.status(400).json({ error: 'Mətn və ya şəkil tələb olunur' });
+  if (!isAllowedImage(image)) return res.status(400).json({ error: IMAGE_ERROR });
   const post = await Post.create({ author: req.user._id, text: text || '', image: image || '' });
   await post.populate('author', 'username avatar');
   res.status(201).json({ post: shape(post, req.user._id) });
@@ -31,6 +33,7 @@ router.patch('/:id', auth, async (req, res) => {
   if (!post) return res.status(404).json({ error: 'Paylaşım tapılmadı' });
   if (String(post.author) !== String(req.user._id)) return res.status(403).json({ error: 'İcazə yoxdur' });
   const { text, image } = req.body;
+  if (image !== undefined && !isAllowedImage(image)) return res.status(400).json({ error: IMAGE_ERROR });
   if (text !== undefined) post.text = text;
   if (image !== undefined) post.image = image;
   if (!post.text && !post.image) return res.status(400).json({ error: 'Mətn və ya şəkil tələb olunur' });

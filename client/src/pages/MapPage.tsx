@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMapEvents, useMap, ZoomControl } from 'react-leaflet';
 import L from 'leaflet';
 import Header from '../components/Header';
-import { get, post, fileToDataUrl } from '../lib/api';
+import { get, post, fileToDataUrl, ACCEPT_IMAGE, isAllowedImage } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useT } from '../lib/i18n';
 
@@ -169,6 +169,7 @@ export default function MapPage() {
     const id = resolveTarget.current;
     e.target.value = '';
     if (!file || !id) return;
+    if (!isAllowedImage(file)) return flash(t('invalidImageType'));
     try {
       const resolvePhoto = await fileToDataUrl(file);
       const r = await post(`/problems/${id}/resolve`, { resolvePhoto });
@@ -186,7 +187,7 @@ export default function MapPage() {
   return (
     <div>
       <Header title={t('problemMap')} />
-      <input ref={resolveRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onResolveFile} />
+      <input ref={resolveRef} type="file" accept={ACCEPT_IMAGE} capture="environment" className="hidden" onChange={onResolveFile} />
 
       {/* Fixed viewport-based height so Leaflet always has a real size. */}
       <div className="relative w-full" style={{ height: 'calc(100vh - 121px)' }}>
@@ -285,13 +286,15 @@ export default function MapPage() {
                 📷 {t('addPhotoRequired')}
                 <input
                   type="file"
-                  accept="image/*"
+                  accept={ACCEPT_IMAGE}
                   capture="environment"
                   className="hidden"
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
-                    if (f) setPhoto(await fileToDataUrl(f));
                     e.target.value = '';
+                    if (!f) return;
+                    if (!isAllowedImage(f)) return flash(t('invalidImageType'));
+                    setPhoto(await fileToDataUrl(f));
                   }}
                 />
               </label>

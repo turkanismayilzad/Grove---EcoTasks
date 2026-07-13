@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/Header';
+import { RowSkeleton } from '../components/Skeleton';
 import { get, post } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useT, useTimeAgo } from '../lib/i18n';
@@ -20,10 +21,15 @@ export default function Notifications() {
   const timeAgo = useTimeAgo();
   const { refresh } = useAuth();
   const [items, setItems] = useState<Notif[]>([]);
+  const [loading, setLoading] = useState(true);
 
   async function load() {
-    const { notifications } = await get('/notifications');
-    setItems(notifications);
+    try {
+      const { notifications } = await get('/notifications');
+      setItems(notifications);
+    } finally {
+      setLoading(false);
+    }
   }
   useEffect(() => {
     load().then(() => post('/notifications/read'));
@@ -48,7 +54,12 @@ export default function Notifications() {
     <div>
       <Header title={t('notifications')} />
       <div className="p-4">
-        {items.length === 0 && <p className="text-center text-sm text-slate-400">{t('noNotifications')}</p>}
+        {loading && (
+          <div className="space-y-2">
+            {[0, 1, 2, 3].map((i) => <RowSkeleton key={i} />)}
+          </div>
+        )}
+        {!loading && items.length === 0 && <p className="text-center text-sm text-slate-400">{t('noNotifications')}</p>}
         <div className="space-y-2">
           {items.map((n) => {
             // Notifications that reference another user open that user's profile.

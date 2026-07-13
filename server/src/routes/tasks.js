@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { ECO_TASKS } from '../data/tasks.js';
 import TaskCompletion from '../models/TaskCompletion.js';
 import { auth } from '../middleware/auth.js';
+import { isAllowedImage, IMAGE_ERROR } from '../lib/image.js';
 
 const router = Router();
 
@@ -39,6 +40,7 @@ router.post('/:taskId/complete', auth, async (req, res) => {
   if (!task) return res.status(404).json({ error: 'Bu tapşırıq bu gün üçün aktiv deyil' });
   const { photo } = req.body;
   if (!photo) return res.status(400).json({ error: 'Foto təsdiqi mütləqdir' });
+  if (!isAllowedImage(photo)) return res.status(400).json({ error: IMAGE_ERROR });
 
   try {
     await TaskCompletion.create({

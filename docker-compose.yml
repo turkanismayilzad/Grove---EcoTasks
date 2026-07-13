@@ -29,6 +29,12 @@ services:
       MONGODB_URI: mongodb://mongo:27017/grove
       JWT_SECRET: ${JWT_SECRET:-grove-dev-secret-change-me}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      # SMTP for password-recovery OTP emails (unset → OTP logged to server console)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     ports:
       - "4000:4000"
 

@@ -4,6 +4,7 @@ import { get, post, patch } from '../lib/api';
 export interface Me {
   id: string;
   username: string;
+  email: string;
   phone: string;
   bio: string;
   avatar: string;
@@ -23,8 +24,9 @@ interface AuthState {
   loading: boolean;
   init: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
-  register: (username: string, password: string, phone: string) => Promise<void>;
-  resetPassword: (username: string, phone: string, newPassword: string) => Promise<void>;
+  register: (username: string, email: string, password: string, phone: string) => Promise<void>;
+  requestOtp: (email: string) => Promise<void>;
+  resetPassword: (email: string, otp: string, newPassword: string) => Promise<void>;
   logout: () => void;
   refresh: () => Promise<void>;
   updateProfile: (patchBody: Partial<Me>) => Promise<void>;
@@ -50,13 +52,16 @@ export const useAuth = create<AuthState>((set, getState) => ({
     localStorage.setItem('grove_token', token);
     set({ user });
   },
-  register: async (username, password, phone) => {
-    const { token, user } = await post('/auth/register', { username, password, phone });
+  register: async (username, email, password, phone) => {
+    const { token, user } = await post('/auth/register', { username, email, password, phone });
     localStorage.setItem('grove_token', token);
     set({ user });
   },
-  resetPassword: async (username, phone, newPassword) => {
-    const { token, user } = await post('/auth/forgot-password', { username, phone, newPassword });
+  requestOtp: async (email) => {
+    await post('/auth/forgot-password', { email });
+  },
+  resetPassword: async (email, otp, newPassword) => {
+    const { token, user } = await post('/auth/reset-password', { email, otp, newPassword });
     localStorage.setItem('grove_token', token);
     set({ user });
   },

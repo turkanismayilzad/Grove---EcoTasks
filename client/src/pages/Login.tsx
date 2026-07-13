@@ -13,22 +13,50 @@ function sanitizePhone(v: string) {
 
 export default function Login() {
   const t = useT();
-  const { login, register, resetPassword } = useAuth();
+  const { login, register, requestOtp, resetPassword } = useAuth();
   const [mode, setMode] = useState<Mode>('login');
   const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setInfo('');
     setBusy(true);
     try {
-      if (mode === 'login') await login(username, password);
-      else if (mode === 'register') await register(username, password, phone);
-      else await resetPassword(username, phone, password);
+      if (mode === 'login') {
+        await login(username, password);
+      } else if (mode === 'register') {
+        await register(username, email, password, phone);
+      } else if (!otpSent) {
+        // forgot, step 1: request the OTP email
+        await requestOtp(email);
+        setOtpSent(true);
+        setInfo(t('otpSentInfo'));
+      } else {
+        // forgot, step 2: verify OTP and set the new password
+        await resetPassword(email, otp, password);
+      }
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setError('');
+    setBusy(true);
+    try {
+      await requestOtp(email);
+      setInfo(t('otpSentInfo'));
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -39,8 +67,16 @@ export default function Login() {
   function switchMode(m: Mode) {
     setMode(m);
     setError('');
+    setInfo('');
     setPassword('');
+    setOtp('');
+    setOtpSent(false);
   }
+
+  const submitLabel =
+    mode === 'login' ? t('login')
+    : mode === 'register' ? t('register')
+    : otpSent ? t('resetPassword') : t('sendCode');
 
   return (
     <div className="app-shell overflow-y-auto px-6">
@@ -55,28 +91,54 @@ export default function Login() {
         </div>
 
         <form onSubmit={submit} className="space-y-3">
-          <input
-            className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
-            placeholder={t('username')}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoCapitalize="none"
-          />
-
           {mode !== 'forgot' && (
             <input
               className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
-              placeholder={t('password')}
+              placeholder={t('username')}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoCapitalize="none"
+            />
+          )}
+
+          {(mode === 'register' || mode === 'forgot') && (
+            <input
+              className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500 disabled:bg-slate-50 disabled:text-slate-400"
+              placeholder={t('email')}
+              type="email"
+              inputMode="email"
+              autoCapitalize="none"
+              value={email}
+              disabled={mode === 'forgot' && otpSent}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          )}
+
+          {mode === 'forgot' && otpSent && (
+            <input
+              className="w-full rounded-xl border px-4 py-3 text-center text-lg tracking-[0.5em] outline-none focus:border-grove-500"
+              placeholder={t('otpCode')}
+              inputMode="numeric"
+              maxLength={6}
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/[^0-9]/g, ''))}
+            />
+          )}
+
+          {(mode === 'login' || mode === 'register' || (mode === 'forgot' && otpSent)) && (
+            <input
+              className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
+              placeholder={mode === 'forgot' ? t('newPassword') : t('password')}
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           )}
 
-          {(mode === 'register' || mode === 'forgot') && (
+          {mode === 'register' && (
             <input
               className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
-              placeholder={mode === 'forgot' ? t('phone') : t('phoneOptional')}
+              placeholder={t('phoneOptional')}
               type="tel"
               inputMode="tel"
               value={phone}
@@ -84,28 +146,25 @@ export default function Login() {
             />
           )}
 
-          {mode === 'forgot' && (
-            <input
-              className="w-full rounded-xl border px-4 py-3 outline-none focus:border-grove-500"
-              placeholder={t('newPassword')}
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          )}
-
-          {(mode === 'register' || mode === 'forgot') && (
+          {(mode === 'register' || (mode === 'forgot' && otpSent)) && (
             <p className="px-1 text-xs text-slate-400">{t('passwordRule')}</p>
           )}
 
+          {info && <p className="text-sm text-grove-600">{info}</p>}
           {error && <p className="text-sm text-red-500">{error}</p>}
           <button
             disabled={busy}
             className="w-full rounded-xl bg-grove-500 py-3 font-bold text-white active:bg-grove-600 disabled:opacity-60"
           >
-            {busy ? '...' : mode === 'login' ? t('login') : mode === 'register' ? t('register') : t('resetPassword')}
+            {busy ? '...' : submitLabel}
           </button>
         </form>
+
+        {mode === 'forgot' && otpSent && (
+          <button onClick={resend} disabled={busy} className="mt-3 w-full text-center text-sm text-slate-500">
+            {t('resendCode')}
+          </button>
+        )}
 
         {mode === 'login' && (
           <button onClick={() => switchMode('forgot')} className="mt-3 w-full text-center text-sm text-slate-500">

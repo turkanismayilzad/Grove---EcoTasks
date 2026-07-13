@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Header from '../components/Header';
-import { get, post, fileToDataUrl } from '../lib/api';
+import { TaskSkeleton, Skeleton } from '../components/Skeleton';
+import { get, post, fileToDataUrl, ACCEPT_IMAGE, isAllowedImage } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useT, useI18n } from '../lib/i18n';
 
@@ -20,15 +21,20 @@ export default function Tasks() {
   const { setBalance, refresh } = useAuth();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [days, setDays] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingRef = useRef<string | null>(null);
 
   async function load() {
-    const [today, cal] = await Promise.all([get('/tasks/today'), get('/tasks/calendar')]);
-    setTasks(today.tasks);
-    setDays(cal.days);
+    try {
+      const [today, cal] = await Promise.all([get('/tasks/today'), get('/tasks/calendar')]);
+      setTasks(today.tasks);
+      setDays(cal.days);
+    } finally {
+      setLoading(false);
+    }
   }
   useEffect(() => {
     load();
@@ -44,6 +50,11 @@ export default function Tasks() {
     const taskId = pendingRef.current;
     e.target.value = '';
     if (!file || !taskId) return;
+    if (!isAllowedImage(file)) {
+      setToast(t('invalidImageType'));
+      setTimeout(() => setToast(''), 2500);
+      return;
+    }
     setBusyId(taskId);
     try {
       const photo = await fileToDataUrl(file);
@@ -71,7 +82,7 @@ export default function Tasks() {
   return (
     <div>
       <Header title={t('dailyTasks')} />
-      <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onFile} />
+      <input ref={fileRef} type="file" accept={ACCEPT_IMAGE} capture="environment" className="hidden" onChange={onFile} />
 
       <div className="p-4">
         <div className="mb-4 rounded-2xl bg-grove-500 p-4 text-white">
@@ -83,6 +94,7 @@ export default function Tasks() {
         </div>
 
         <div className="space-y-3">
+          {loading && [0, 1, 2, 3, 4].map((i) => <TaskSkeleton key={i} />)}
           {tasks.map((task) => (
             <div key={task.id} className={`flex items-center gap-3 rounded-2xl border p-3 ${task.completed ? 'bg-grove-50 opacity-70' : 'bg-white'}`}>
               <div className="text-3xl">{task.icon}</div>
@@ -112,7 +124,8 @@ export default function Tasks() {
           <span className="text-xs font-medium capitalize text-slate-400">{monthLabel}</span>
         </div>
         <div className="grid grid-cols-7 gap-1">
-          {Array.from({ length: monthDays }, (_, i) => {
+          {loading && Array.from({ length: monthDays }, (_, i) => <Skeleton key={i} className="aspect-square" />)}
+          {!loading && Array.from({ length: monthDays }, (_, i) => {
             const d = String(i + 1).padStart(2, '0');
             const dayStr = `${monthPrefix}-${d}`;
             const active = days.includes(dayStr);

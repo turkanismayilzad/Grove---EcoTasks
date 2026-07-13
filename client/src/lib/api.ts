@@ -20,6 +20,16 @@ export const post = <T = any>(p: string, body?: any) => api<T>(p, { method: 'POS
 export const patch = <T = any>(p: string, body?: any) => api<T>(p, { method: 'PATCH', body: JSON.stringify(body || {}) });
 export const del = <T = any>(p: string) => api<T>(p, { method: 'DELETE' });
 
+// Only these image types are accepted anywhere in the app.
+export const ACCEPT_IMAGE = '.png,.jpg,.jpeg,image/png,image/jpeg';
+
+// True if the file is a PNG/JPG/JPEG (checked by extension, and by MIME when set).
+export function isAllowedImage(file: File): boolean {
+  const okExt = /\.(png|jpe?g)$/i.test(file.name);
+  const okType = file.type === '' || ['image/png', 'image/jpeg', 'image/jpg'].includes(file.type);
+  return okExt && okType;
+}
+
 // Read a File into a data URL (used for photo proofs / avatars).
 export function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {

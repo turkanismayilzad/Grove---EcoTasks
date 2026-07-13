@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/Header';
-import { get, post, patch, del, fileToDataUrl } from '../lib/api';
+import { PostSkeleton } from '../components/Skeleton';
+import { get, post, patch, del, fileToDataUrl, ACCEPT_IMAGE, isAllowedImage } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useT, useTimeAgo } from '../lib/i18n';
 
@@ -22,6 +23,7 @@ export default function Feed() {
   const timeAgo = useTimeAgo();
   const { user } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
   const [image, setImage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,10 +31,29 @@ export default function Feed() {
   const [commentText, setCommentText] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const [editImage, setEditImage] = useState('');
+  const [imgError, setImgError] = useState('');
+
+  // Read a chosen image, rejecting anything that isn't PNG/JPG/JPEG.
+  async function pickImage(e: React.ChangeEvent<HTMLInputElement>, setter: (v: string) => void) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!isAllowedImage(f)) {
+      setImgError(t('invalidImageType'));
+      setTimeout(() => setImgError(''), 2500);
+      return;
+    }
+    setter(await fileToDataUrl(f));
+  }
 
   async function load() {
-    const { posts } = await get('/posts');
-    setPosts(posts);
+    try {
+      const { posts } = await get('/posts');
+      setPosts(posts);
+    } finally {
+      setLoading(false);
+    }
   }
   useEffect(() => {
     load();
@@ -71,10 +92,11 @@ export default function Feed() {
   function startEdit(p: Post) {
     setEditId(p.id);
     setEditText(p.text);
+    setEditImage(p.image || '');
   }
 
   async function saveEdit(id: string) {
-    const { post: updated } = await patch(`/posts/${id}`, { text: editText });
+    const { post: updated } = await patch(`/posts/${id}`, { text: editText, image: editImage });
     setPosts((ps) => ps.map((p) => (p.id === id ? updated : p)));
     setEditId(null);
   }
@@ -108,13 +130,9 @@ export default function Feed() {
               {t('addImage')}
               <input
                 type="file"
-                accept="image/*"
+                accept={ACCEPT_IMAGE}
                 className="hidden"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (f) setImage(await fileToDataUrl(f));
-                  e.target.value = '';
-                }}
+                onChange={(e) => pickImage(e, setImage)}
               />
             </label>
           )}
@@ -126,7 +144,14 @@ export default function Feed() {
         </div>
 
         <div className="space-y-4">
-          {posts.length === 0 && <p className="text-center text-sm text-slate-400">{t('feedEmpty')}</p>}
+          {loading && (
+            <>
+              <PostSkeleton />
+              <PostSkeleton />
+              <PostSkeleton />
+            </>
+          )}
+          {!loading && posts.length === 0 && <p className="text-center text-sm text-slate-400">{t('feedEmpty')}</p>}
           {posts.map((p) => (
             <div key={p.id} className="rounded-2xl border bg-white p-3">
               <div className="mb-2 flex items-center gap-2">
@@ -150,6 +175,28 @@ export default function Feed() {
                     value={editText}
                     onChange={(e) => setEditText(e.target.value)}
                   />
+                  {editImage ? (
+                    <div className="relative mt-2">
+                      <img src={editImage} alt="" className="max-h-60 w-full rounded-xl object-cover" />
+                      <button
+                        onClick={() => setEditImage('')}
+                        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-sm font-bold text-white"
+                        aria-label={t('removeImage')}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <label className="mt-2 flex cursor-pointer items-center justify-center gap-1 rounded-xl border-2 border-dashed border-grove-300 py-4 text-sm text-grove-600">
+                      📷 {t('addImage')}
+                      <input
+                        type="file"
+                        accept={ACCEPT_IMAGE}
+                        className="hidden"
+                        onChange={(e) => pickImage(e, setEditImage)}
+                      />
+                    </label>
+                  )}
                   <div className="mt-1 flex gap-2">
                     <button onClick={() => saveEdit(p.id)} className="rounded-lg bg-grove-500 px-3 py-1 text-xs font-bold text-white">{t('save')}</button>
                     <button onClick={() => setEditId(null)} className="rounded-lg border px-3 py-1 text-xs">{t('cancel')}</button>
@@ -158,7 +205,7 @@ export default function Feed() {
               ) : (
                 p.text && <p className="mb-2 text-sm">{p.text}</p>
               )}
-              {p.image && <img src={p.image} alt="" className="mb-2 max-h-72 w-full rounded-xl object-cover" />}
+              {editId !== p.id && p.image && <img src={p.image} alt="" className="mb-2 max-h-72 w-full rounded-xl object-cover" />}
               <div className="flex items-center gap-4 text-sm">
                 <button onClick={() => toggleLeaf(p.id)} className={p.leafed ? 'font-bold text-grove-600' : 'text-slate-500'}>
                   🍃 {p.leafCount}
@@ -195,6 +242,12 @@ export default function Feed() {
           ))}
         </div>
       </div>
+
+      {imgError && (
+        <div className="fixed bottom-20 left-1/2 z-20 -translate-x-1/2 rounded-full bg-red-600 px-5 py-2 text-sm font-bold text-white shadow-lg">
+          {imgError}
+        </div>
+      )}
     </div>
   );
 }
