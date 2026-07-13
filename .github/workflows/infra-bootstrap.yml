@@ -19,7 +19,7 @@ on:
         description: "Azure region for the state resource group / storage account"
         required: true
         type: string
-        default: westeurope
+        default: uaenorth
 
 jobs:
   bootstrap:

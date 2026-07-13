@@ -35,9 +35,9 @@ storage account, and container idempotently. Or do it all manually:
 1. **Resource group + storage account for remote state:**
 
    ```bash
-   az group create -n grove-tfstate-rg -l westeurope
+   az group create -n grove-tfstate-rg -l uaenorth
    az storage account create -n grovetfstate<unique-suffix> \
-     -g grove-tfstate-rg -l westeurope --sku Standard_LRS
+     -g grove-tfstate-rg -l uaenorth --sku Standard_LRS
    az storage container create -n tfstate \
      --account-name grovetfstate<unique-suffix> --auth-mode login
    ```
