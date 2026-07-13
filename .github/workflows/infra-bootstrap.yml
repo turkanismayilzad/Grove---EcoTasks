@@ -1,0 +1,98 @@
+name: Bootstrap Terraform state (one-time)
+
+# One-time bootstrap from terraform/README.md: creates the resource group,
+# storage account, and blob container that hold Terraform remote state, and
+# grants the CI service principal Storage Blob Data Contributor on the
+# storage account so init/plan/apply can use Azure AD auth.
+#
+# The service principal itself (ARM_CLIENT_ID/ARM_CLIENT_SECRET) must already
+# exist — it's the identity this workflow logs in as, so it can't create
+# itself. Create it manually per terraform/README.md, then set the
+# ARM_* and TF_STATE_* secrets before running this.
+#
+# All steps are idempotent; re-running against existing resources is safe.
+
+on:
+  workflow_dispatch:
+    inputs:
+      location:
+        description: "Azure region for the state resource group / storage account"
+        required: true
+        type: string
+        default: westeurope
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    environment: production
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      TF_STATE_RESOURCE_GROUP: ${{ secrets.TF_STATE_RESOURCE_GROUP }}
+      TF_STATE_STORAGE_ACCOUNT: ${{ secrets.TF_STATE_STORAGE_ACCOUNT }}
+      TF_STATE_CONTAINER: ${{ secrets.TF_STATE_CONTAINER }}
+
+    steps:
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: >-
+            {
+              "clientId": "${{ secrets.ARM_CLIENT_ID }}",
+              "clientSecret": "${{ secrets.ARM_CLIENT_SECRET }}",
+              "subscriptionId": "${{ secrets.ARM_SUBSCRIPTION_ID }}",
+              "tenantId": "${{ secrets.ARM_TENANT_ID }}"
+            }
+
+      - name: Create state resource group
+        run: |
+          az group create \
+            --name "$TF_STATE_RESOURCE_GROUP" \
+            --location "${{ inputs.location }}"
+
+      - name: Create state storage account
+        run: |
+          az storage account create \
+            --name "$TF_STATE_STORAGE_ACCOUNT" \
+            --resource-group "$TF_STATE_RESOURCE_GROUP" \
+            --location "${{ inputs.location }}" \
+            --sku Standard_LRS \
+            --min-tls-version TLS1_2 \
+            --allow-blob-public-access false
+
+      - name: Grant SP Storage Blob Data Contributor on state account
+        run: |
+          SP_OBJECT_ID=$(az ad sp show --id "$ARM_CLIENT_ID" --query id -o tsv)
+          az role assignment create \
+            --assignee-object-id "$SP_OBJECT_ID" \
+            --assignee-principal-type ServicePrincipal \
+            --role "Storage Blob Data Contributor" \
+            --scope "/subscriptions/$ARM_SUBSCRIPTION_ID/resourceGroups/$TF_STATE_RESOURCE_GROUP/providers/Microsoft.Storage/storageAccounts/$TF_STATE_STORAGE_ACCOUNT" \
+            || echo "Role assignment already exists (or creation raced) — continuing"
+
+      - name: Create tfstate container
+        run: |
+          # Azure AD auth on a fresh role assignment can take a minute to
+          # propagate, so retry before giving up.
+          for attempt in 1 2 3 4 5 6; do
+            if az storage container create \
+                 --name "$TF_STATE_CONTAINER" \
+                 --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+                 --auth-mode login; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed — waiting 20s for RBAC propagation..."
+            sleep 20
+          done
+          echo "Container creation failed after retries" >&2
+          exit 1
+
+      - name: Summary
+        run: |
+          echo "Remote state ready:" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Resource group: $TF_STATE_RESOURCE_GROUP" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Storage account: $TF_STATE_STORAGE_ACCOUNT" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Container: $TF_STATE_CONTAINER" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Next: run the 'Provision infra + deploy' workflow (infra-apply.yml)." >> "$GITHUB_STEP_SUMMARY"

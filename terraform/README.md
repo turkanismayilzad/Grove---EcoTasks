@@ -20,10 +20,17 @@ The VM is created with:
 Output `public_ip` is what `.github/workflows/infra-apply.yml` hands to
 `.github/workflows/deploy.yml` (the Ansible workflow) as `server_ip`.
 
-## One-time bootstrap (do this manually, outside Terraform)
+## One-time bootstrap (outside Terraform)
 
 Terraform needs somewhere to store its own state, and an identity to
 authenticate as — both have to exist before the first `terraform init`.
+
+Step 2 (the service principal) is always manual — it's the identity CI logs
+in as, so it can't create itself. Step 1 (state storage) plus the role
+assignment from step 2 can instead be run as a workflow: once the `ARM_*`
+and `TF_STATE_*` secrets are set, dispatch
+`.github/workflows/infra-bootstrap.yml` and it creates the resource group,
+storage account, and container idempotently. Or do it all manually:
 
 1. **Resource group + storage account for remote state:**
 
