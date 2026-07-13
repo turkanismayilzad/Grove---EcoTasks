@@ -21,6 +21,8 @@
       - curl
       - gnupg
       - python3-pip
+      # Required by the ansible.builtin.deb822_repository module below.
+      - python3-debian
     state: present
     update_cache: true
 
@@ -31,16 +33,32 @@
     state: present
     reload: true
 
+- name: Ensure apt keyrings directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
 - name: Add Docker's official GPG key
-  ansible.builtin.apt_key:
+  ansible.builtin.get_url:
     url: https://download.docker.com/linux/ubuntu/gpg
-    state: present
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
 
 - name: Add Docker apt repository
-  ansible.builtin.apt_repository:
-    repo: "deb [arch=amd64] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/ubuntu
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    # Architectures intentionally omitted: apt then uses the host's native
+    # dpkg architecture (e.g. amd64). Do NOT use ansible_architecture here —
+    # it reports the kernel arch (x86_64), which doesn't match Docker's
+    # apt component names (amd64), so no package would be found.
+    signed_by: /etc/apt/keyrings/docker.asc
     state: present
-    filename: docker
+    enabled: true
 
 - name: Install Docker Engine and Compose plugin
   ansible.builtin.apt:

@@ -1,0 +1,4 @@
+.env
+inventory/id_deploy
+inventory/id_deploy.pub
+*.retry

@@ -1,11 +1,13 @@
-version: "3.8"
-
 services:
   generator:
     image: wazuh/wazuh-certs-generator:0.0.2
     hostname: wazuh-certs-generator
     volumes:
       - {{ deploy_root }}/wazuh/certs:/certificates/
+<<<<<<< HEAD
+=======
+      # The generator entrypoint reads /config/certs.yml specifically.
+>>>>>>> 7c731b27d342543c68e6724ccfa6f51e4756a60c
       - {{ deploy_root }}/wazuh/cert-config.yml:/config/certs.yml
     networks:
       - {{ monitoring_network }}

@@ -1,0 +1,122 @@
+name: Deploy monitoring stack
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_ip:
+        description: "Target server IP/hostname. Leave blank to fall back to the SSH_HOST secret."
+        required: false
+        type: string
+  # Called directly by .github/workflows/infra-apply.yml after `terraform
+  # apply`, passing the freshly-created VM's IP as server_ip.
+  workflow_call:
+    inputs:
+      server_ip:
+        description: "Target server IP/hostname, e.g. passed in from a Terraform apply step."
+        required: false
+        type: string
+  # Deliberately no push trigger: this workflow only ever runs when
+  # explicitly dispatched (workflow_dispatch) or invoked by infra-apply.yml
+  # (workflow_call) — never automatically on push.
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+
+    defaults:
+      run:
+        working-directory: ansible
+
+    env:
+      # --- App/service secrets consumed by group_vars/all.yml via lookup('env', ...) ---
+      SONARQUBE_DB_PASSWORD: ${{ secrets.SONARQUBE_DB_PASSWORD }}
+      SONARQUBE_ADMIN_PASSWORD: ${{ secrets.SONARQUBE_ADMIN_PASSWORD }}
+      GRAFANA_ADMIN_USER: ${{ secrets.GRAFANA_ADMIN_USER }}
+      GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+      WAZUH_API_USER: ${{ secrets.WAZUH_API_USER }}
+      WAZUH_API_PASSWORD: ${{ secrets.WAZUH_API_PASSWORD }}
+      WAZUH_INDEXER_PASSWORD: ${{ secrets.WAZUH_INDEXER_PASSWORD }}
+      WAZUH_DASHBOARD_PASSWORD: ${{ secrets.WAZUH_DASHBOARD_PASSWORD }}
+
+      # sudo password for the `deploy` user on the target host, set by
+      # Terraform (cloud-init) at provisioning time. Consumed below as
+      # ansible_become_password.
+      SSH_BECOME_PASSWORD: ${{ secrets.SSH_BECOME_PASSWORD }}
+
+      # Resolution order: explicit input (e.g. from a Terraform apply step or
+      # a manual workflow_dispatch run) wins; otherwise fall back to the
+      # static SSH_HOST secret.
+      TARGET_HOST: ${{ inputs.server_ip || secrets.SSH_HOST }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fail fast if no target host is available
+        run: |
+          if [ -z "$TARGET_HOST" ]; then
+            echo "::error::No target host: pass server_ip as a workflow input or set the SSH_HOST secret."
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible
+        run: pip install --upgrade ansible-core
+
+      - name: Install required Ansible collections
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          # Disable the stdout wrapper so `terraform output -raw` writes the
+          # raw key to the file without extra decoration.
+          terraform_wrapper: false
+
+      - name: Fetch deploy SSH private key from Terraform state
+        working-directory: terraform
+        env:
+          ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+          ARM_USE_AZUREAD: "true"
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=grove-monitoring.tfstate"
+          mkdir -p ~/.ssh
+          terraform output -raw ssh_private_key > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+      - name: Add target host to known_hosts
+        run: ssh-keyscan -H "$TARGET_HOST" >> ~/.ssh/known_hosts
+
+      - name: Generate inventory
+        env:
+          # Defaults to `deploy` — the admin user Terraform creates on the VM
+          # (var.admin_username) — when the SSH_USER secret is unset/empty.
+          # Without the default, an empty value makes Ansible fall back to the
+          # runner's local user ("runner"), which the VM doesn't authorize.
+          SSH_USER: ${{ secrets.SSH_USER || 'deploy' }}
+        run: |
+          cat > inventory/hosts.ini <<EOF
+          [monitoring]
+          monitoring-host ansible_host=${TARGET_HOST}
+
+          [monitoring:vars]
+          ansible_user=${SSH_USER}
+          ansible_ssh_private_key_file=~/.ssh/id_deploy
+          ansible_become_password=${SSH_BECOME_PASSWORD}
+          EOF
+
+      - name: Run Ansible playbook
+        run: ansible-playbook site.yml -i inventory/hosts.ini
