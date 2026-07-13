@@ -11,7 +11,14 @@ on:
         default: apply
 
 jobs:
+  # The subscription wipes resource groups daily, so the Terraform state
+  # storage may not exist anymore — recreate it (idempotent) before init.
+  bootstrap:
+    uses: ./.github/workflows/infra-bootstrap.yml
+    secrets: inherit
+
   provision:
+    needs: bootstrap
     runs-on: ubuntu-latest
     environment: production
 

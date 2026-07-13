@@ -27,10 +27,12 @@ authenticate as — both have to exist before the first `terraform init`.
 
 Step 2 (the service principal) is always manual — it's the identity CI logs
 in as, so it can't create itself. Step 1 (state storage) plus the role
-assignment from step 2 can instead be run as a workflow: once the `ARM_*`
-and `TF_STATE_*` secrets are set, dispatch
-`.github/workflows/infra-bootstrap.yml` and it creates the resource group,
-storage account, and container idempotently. Or do it all manually:
+assignment from step 2 are automated in
+`.github/workflows/infra-bootstrap.yml`, which `infra-apply.yml` and
+`infra-plan.yml` run before every `terraform init` — necessary because this
+subscription wipes resource groups daily, so the state storage has to be
+recreated on demand. The steps are idempotent, so it's a no-op when the
+storage already exists. It can also be dispatched manually, or done by hand:
 
 1. **Resource group + storage account for remote state:**
 
