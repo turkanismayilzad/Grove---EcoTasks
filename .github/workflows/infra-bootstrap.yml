@@ -1,15 +1,21 @@
 name: Bootstrap Terraform state
 
 # Bootstrap from terraform/README.md: creates the resource group, storage
-# account, and blob container that hold Terraform remote state, and grants
-# the CI service principal Storage Blob Data Contributor on the storage
-# account so init/plan/apply can use Azure AD auth.
+# account, and blob container that hold Terraform remote state.
 #
 # The subscription wipes resource groups daily, so this is not one-time:
-# infra-apply.yml calls this workflow before every plan/apply/destroy to
-# recreate the state storage if it's gone. All steps are idempotent, so
-# running against existing resources is a no-op. It can also be dispatched
-# manually.
+# infra-apply.yml and infra-plan.yml call this workflow before every
+# terraform init to recreate the state storage if it's gone. All steps are
+# idempotent, so running against existing resources is a no-op. It can also
+# be dispatched manually.
+#
+# Auth note: the storage account access key is used for all blob operations
+# (here and in the terraform backend via ARM_ACCESS_KEY) instead of Azure AD
+# data-plane RBAC. A "Storage Blob Data Contributor" assignment on a
+# freshly-created account takes minutes to propagate and caused 403
+# AuthorizationPermissionMismatch in terraform init; key access via the
+# Contributor role works immediately, which matters when the account is
+# recreated daily.
 #
 # The service principal itself (ARM_CLIENT_ID/ARM_CLIENT_SECRET) must already
 # exist — it's the identity this workflow logs in as, so it can't create
@@ -38,8 +44,6 @@ jobs:
     environment: production
 
     env:
-      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
       TF_STATE_RESOURCE_GROUP: ${{ secrets.TF_STATE_RESOURCE_GROUP }}
       TF_STATE_STORAGE_ACCOUNT: ${{ secrets.TF_STATE_STORAGE_ACCOUNT }}
       TF_STATE_CONTAINER: ${{ secrets.TF_STATE_CONTAINER }}
@@ -72,32 +76,17 @@ jobs:
             --min-tls-version TLS1_2 \
             --allow-blob-public-access false
 
-      - name: Grant SP Storage Blob Data Contributor on state account
-        run: |
-          SP_OBJECT_ID=$(az ad sp show --id "$ARM_CLIENT_ID" --query id -o tsv)
-          az role assignment create \
-            --assignee-object-id "$SP_OBJECT_ID" \
-            --assignee-principal-type ServicePrincipal \
-            --role "Storage Blob Data Contributor" \
-            --scope "/subscriptions/$ARM_SUBSCRIPTION_ID/resourceGroups/$TF_STATE_RESOURCE_GROUP/providers/Microsoft.Storage/storageAccounts/$TF_STATE_STORAGE_ACCOUNT" \
-            || echo "Role assignment already exists (or creation raced) — continuing"
-
       - name: Create tfstate container
         run: |
-          # Azure AD auth on a fresh role assignment can take a minute to
-          # propagate, so retry before giving up.
-          for attempt in 1 2 3 4 5 6; do
-            if az storage container create \
-                 --name "$TF_STATE_CONTAINER" \
-                 --account-name "$TF_STATE_STORAGE_ACCOUNT" \
-                 --auth-mode login; then
-              exit 0
-            fi
-            echo "Attempt $attempt failed — waiting 20s for RBAC propagation..."
-            sleep 20
-          done
-          echo "Container creation failed after retries" >&2
-          exit 1
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "$TF_STATE_RESOURCE_GROUP" \
+            --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          az storage container create \
+            --name "$TF_STATE_CONTAINER" \
+            --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+            --account-key "$ACCOUNT_KEY"
 
       - name: Summary
         run: |
@@ -105,5 +94,3 @@ jobs:
           echo "- Resource group: $TF_STATE_RESOURCE_GROUP" >> "$GITHUB_STEP_SUMMARY"
           echo "- Storage account: $TF_STATE_STORAGE_ACCOUNT" >> "$GITHUB_STEP_SUMMARY"
           echo "- Container: $TF_STATE_CONTAINER" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Next: run the 'Provision infra + deploy' workflow (infra-apply.yml)." >> "$GITHUB_STEP_SUMMARY"
