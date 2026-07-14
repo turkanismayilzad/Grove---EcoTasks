@@ -1,0 +1,68 @@
+name: Terraform plan (AKS/ACR)
+
+on:
+  pull_request:
+    paths:
+      - "terraform/aks/**"
+      - ".github/workflows/aks-infra-plan.yml"
+      - ".github/workflows/aks-infra-apply.yml"
+
+jobs:
+  # The subscription wipes resource groups daily, so the Terraform state
+  # storage may not exist anymore — recreate it (idempotent) before init.
+  bootstrap:
+    uses: ./.github/workflows/infra-bootstrap.yml
+    secrets: inherit
+
+  plan:
+    needs: bootstrap
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: terraform/aks
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      TF_VAR_acr_name: ${{ secrets.ACR_NAME }}
+      TF_VAR_github_org: ${{ github.repository_owner }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform fmt check
+        run: terraform fmt -check -recursive
+
+      - name: Get state storage access key
+        run: |
+          az login --service-principal \
+            --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" \
+            --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          echo "ARM_ACCESS_KEY=$ACCOUNT_KEY" >> "$GITHUB_ENV"
+
+      - name: Terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=grove-aks.tfstate"
+
+      - name: Terraform plan
+        run: terraform plan -input=false -no-color
