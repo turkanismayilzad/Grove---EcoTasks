@@ -1,0 +1,576 @@
+name: Grove CI/CD (all-in-one)
+
+# Single workflow that consolidates everything the individual workflow files
+# used to do:
+#   - infra-bootstrap : (re)create the Terraform remote-state storage
+#   - infra-plan      : terraform plan for the monitoring VM (terraform/)
+#   - infra-apply     : terraform apply/destroy of the VM + Ansible deploy
+#   - deploy          : Ansible deploy of the monitoring stack to the VM
+#   - aks-infra-plan  : terraform plan for AKS/ACR (terraform/aks/)
+#   - aks-infra-apply : terraform apply/destroy of AKS/ACR + NGINX ingress
+#   - aks-deploy      : build/push app images to ACR + deploy to AKS
+#
+# How it runs:
+#   pull_request (terraform/**)        -> plan-monitoring + plan-aks
+#   push to main (server/client/k8s)   -> build-and-push + deploy-aks
+#   workflow_dispatch (task input)     -> the specific action you pick
+#
+# The subscription wipes resource groups daily, so the state storage may be
+# gone; the bootstrap job recreates it (idempotent) before any terraform init.
+
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+      - "terraform/aks/**"
+      - ".github/workflows/all-in-one.yml"
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "client/**"
+      - "k8s/**"
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "What to run"
+        required: true
+        type: choice
+        default: aks-deploy
+        options:
+          - bootstrap
+          - monitoring-plan
+          - monitoring-apply
+          - monitoring-destroy
+          - monitoring-deploy
+          - aks-plan
+          - aks-apply
+          - aks-destroy
+          - aks-deploy
+      server_ip:
+        description: "Target VM IP for monitoring-deploy (else falls back to SSH_HOST secret)"
+        required: false
+        type: string
+      location:
+        description: "Azure region for the state storage (bootstrap)"
+        required: false
+        type: string
+        default: uaenorth
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Bootstrap: (re)create the resource group / storage account / container that
+  # hold Terraform remote state. Idempotent; a no-op against existing resources.
+  # Needed before any terraform init (plan/apply/monitoring-deploy). Not needed
+  # for the AKS build/deploy path, which never touches Terraform state.
+  # ---------------------------------------------------------------------------
+  bootstrap:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.task != 'aks-deploy')
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      TF_STATE_RESOURCE_GROUP: ${{ secrets.TF_STATE_RESOURCE_GROUP }}
+      TF_STATE_STORAGE_ACCOUNT: ${{ secrets.TF_STATE_STORAGE_ACCOUNT }}
+      TF_STATE_CONTAINER: ${{ secrets.TF_STATE_CONTAINER }}
+      LOCATION: ${{ inputs.location || 'uaenorth' }}
+    steps:
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: >-
+            {
+              "clientId": "${{ secrets.ARM_CLIENT_ID }}",
+              "clientSecret": "${{ secrets.ARM_CLIENT_SECRET }}",
+              "subscriptionId": "${{ secrets.ARM_SUBSCRIPTION_ID }}",
+              "tenantId": "${{ secrets.ARM_TENANT_ID }}"
+            }
+
+      - name: Create state resource group
+        run: az group create --name "$TF_STATE_RESOURCE_GROUP" --location "$LOCATION"
+
+      - name: Create state storage account
+        run: |
+          az storage account create \
+            --name "$TF_STATE_STORAGE_ACCOUNT" \
+            --resource-group "$TF_STATE_RESOURCE_GROUP" \
+            --location "$LOCATION" \
+            --sku Standard_LRS \
+            --min-tls-version TLS1_2 \
+            --allow-blob-public-access false
+
+      - name: Create tfstate container
+        run: |
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "$TF_STATE_RESOURCE_GROUP" \
+            --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          az storage container create \
+            --name "$TF_STATE_CONTAINER" \
+            --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+            --account-key "$ACCOUNT_KEY"
+
+  # ---------------------------------------------------------------------------
+  # Terraform plan — monitoring VM (terraform/). Runs on PRs and on demand.
+  # ---------------------------------------------------------------------------
+  plan-monitoring:
+    needs: bootstrap
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'monitoring-plan')
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: terraform
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      TF_VAR_ssh_become_password: ${{ secrets.SSH_BECOME_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Terraform fmt check
+        run: terraform fmt -check -recursive
+      - name: Get state storage access key
+        run: |
+          az login --service-principal --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          echo "ARM_ACCESS_KEY=$ACCOUNT_KEY" >> "$GITHUB_ENV"
+      - name: Terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=grove-monitoring.tfstate"
+      - name: Terraform plan
+        run: terraform plan -input=false -no-color
+
+  # ---------------------------------------------------------------------------
+  # Terraform plan — AKS/ACR (terraform/aks/). Runs on PRs and on demand.
+  # ---------------------------------------------------------------------------
+  plan-aks:
+    needs: bootstrap
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'aks-plan')
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: terraform/aks
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      TF_VAR_acr_name: ${{ secrets.ACR_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Terraform fmt check
+        run: terraform fmt -check -recursive
+      - name: Get state storage access key
+        run: |
+          az login --service-principal --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          echo "ARM_ACCESS_KEY=$ACCOUNT_KEY" >> "$GITHUB_ENV"
+      - name: Terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=grove-aks.tfstate"
+      - name: Terraform plan
+        run: terraform plan -input=false -no-color
+
+  # ---------------------------------------------------------------------------
+  # Terraform apply/destroy — monitoring VM (terraform/).
+  # ---------------------------------------------------------------------------
+  apply-monitoring:
+    needs: bootstrap
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.task == 'monitoring-apply' || inputs.task == 'monitoring-destroy')
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: terraform
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      TF_VAR_ssh_become_password: ${{ secrets.SSH_BECOME_PASSWORD }}
+    outputs:
+      server_ip: ${{ steps.tf_output.outputs.ip }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Get state storage access key
+        run: |
+          az login --service-principal --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          echo "ARM_ACCESS_KEY=$ACCOUNT_KEY" >> "$GITHUB_ENV"
+      - name: Terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=grove-monitoring.tfstate"
+      - name: Terraform apply
+        if: inputs.task == 'monitoring-apply'
+        run: terraform apply -input=false -auto-approve
+      - name: Terraform destroy
+        if: inputs.task == 'monitoring-destroy'
+        run: terraform destroy -input=false -auto-approve
+      - name: Read VM public IP
+        id: tf_output
+        if: inputs.task == 'monitoring-apply'
+        run: echo "ip=$(terraform output -raw public_ip)" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # Ansible deploy of the monitoring stack to the VM.
+  # Runs after a monitoring-apply, or standalone via task=monitoring-deploy.
+  # ---------------------------------------------------------------------------
+  deploy-monitoring:
+    needs: [bootstrap, apply-monitoring]
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      (
+        (inputs.task == 'monitoring-apply' && needs.apply-monitoring.result == 'success') ||
+        inputs.task == 'monitoring-deploy'
+      )
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: ansible
+    env:
+      SONARQUBE_DB_PASSWORD: ${{ secrets.SONARQUBE_DB_PASSWORD }}
+      SONARQUBE_ADMIN_PASSWORD: ${{ secrets.SONARQUBE_ADMIN_PASSWORD }}
+      GRAFANA_ADMIN_USER: ${{ secrets.GRAFANA_ADMIN_USER }}
+      GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+      WAZUH_API_USER: ${{ secrets.WAZUH_API_USER }}
+      WAZUH_API_PASSWORD: ${{ secrets.WAZUH_API_PASSWORD }}
+      WAZUH_INDEXER_PASSWORD: ${{ secrets.WAZUH_INDEXER_PASSWORD }}
+      WAZUH_DASHBOARD_PASSWORD: ${{ secrets.WAZUH_DASHBOARD_PASSWORD }}
+      SSH_BECOME_PASSWORD: ${{ secrets.SSH_BECOME_PASSWORD }}
+      # apply output (chained run) wins; else the manual server_ip input; else SSH_HOST.
+      TARGET_HOST: ${{ needs.apply-monitoring.outputs.server_ip || inputs.server_ip || secrets.SSH_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail fast if no target host is available
+        run: |
+          if [ -z "$TARGET_HOST" ]; then
+            echo "::error::No target host: pass server_ip or set the SSH_HOST secret."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Ansible
+        run: pip install --upgrade ansible-core
+      - name: Install required Ansible collections
+        run: ansible-galaxy collection install -r requirements.yml
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+      - name: Fetch deploy SSH private key from Terraform state
+        working-directory: terraform
+        env:
+          ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+        run: |
+          az login --service-principal --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ARM_ACCESS_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ARM_ACCESS_KEY"
+          export ARM_ACCESS_KEY
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=grove-monitoring.tfstate"
+          mkdir -p ~/.ssh
+          terraform output -raw ssh_private_key > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+      - name: Add target host to known_hosts
+        run: ssh-keyscan -H "$TARGET_HOST" >> ~/.ssh/known_hosts
+      - name: Generate inventory
+        env:
+          SSH_USER: ${{ secrets.SSH_USER || 'deploy' }}
+        run: |
+          cat > inventory/hosts.ini <<EOF
+          [monitoring]
+          monitoring-host ansible_host=${TARGET_HOST}
+
+          [monitoring:vars]
+          ansible_user=${SSH_USER}
+          ansible_ssh_private_key_file=~/.ssh/id_deploy
+          ansible_become_password=${SSH_BECOME_PASSWORD}
+          EOF
+      - name: Run Ansible playbook
+        run: ansible-playbook site.yml -i inventory/hosts.ini
+
+  # ---------------------------------------------------------------------------
+  # Terraform apply/destroy — AKS/ACR (terraform/aks/).
+  # ---------------------------------------------------------------------------
+  apply-aks:
+    needs: bootstrap
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.task == 'aks-apply' || inputs.task == 'aks-destroy')
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: terraform/aks
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      TF_VAR_acr_name: ${{ secrets.ACR_NAME }}
+    outputs:
+      cluster_name: ${{ steps.tf_output.outputs.cluster_name }}
+      resource_group_name: ${{ steps.tf_output.outputs.resource_group_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+      - name: Get state storage access key
+        run: |
+          az login --service-principal --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          echo "ARM_ACCESS_KEY=$ACCOUNT_KEY" >> "$GITHUB_ENV"
+      - name: Terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=grove-aks.tfstate"
+      - name: Terraform apply
+        if: inputs.task == 'aks-apply'
+        run: terraform apply -input=false -auto-approve
+      - name: Terraform destroy
+        if: inputs.task == 'aks-destroy'
+        run: terraform destroy -input=false -auto-approve
+      - name: Read outputs
+        id: tf_output
+        if: inputs.task == 'aks-apply'
+        run: |
+          echo "cluster_name=$(terraform output -raw cluster_name)" >> "$GITHUB_OUTPUT"
+          echo "resource_group_name=$(terraform output -raw resource_group_name)" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # Install the NGINX ingress controller after an AKS apply.
+  # ---------------------------------------------------------------------------
+  install-ingress:
+    needs: apply-aks
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'aks-apply'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+    steps:
+      - name: Azure login
+        run: |
+          az login --service-principal --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+      - name: Get AKS credentials
+        run: |
+          az aks get-credentials \
+            --resource-group "${{ needs.apply-aks.outputs.resource_group_name }}" \
+            --name "${{ needs.apply-aks.outputs.cluster_name }}" \
+            --admin --overwrite-existing
+      - name: Install NGINX Ingress Controller
+        run: |
+          helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
+          helm repo update
+          helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+            --namespace ingress-nginx \
+            --create-namespace \
+            --set controller.service.type=LoadBalancer \
+            --wait --timeout 5m
+
+  # ---------------------------------------------------------------------------
+  # Build & push app images to ACR. Runs on push to main (app code) or on
+  # demand via task=aks-deploy.
+  # ---------------------------------------------------------------------------
+  build-and-push:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'aks-deploy')
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      acr_login_server: ${{ steps.meta.outputs.acr_login_server }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Derive image metadata
+        id: meta
+        run: |
+          echo "image_tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "acr_login_server=${{ secrets.ACR_NAME }}.azurecr.io" >> "$GITHUB_OUTPUT"
+      - name: Docker login to ACR
+        run: |
+          docker login "${{ secrets.ACR_NAME }}.azurecr.io" \
+            --username "${{ secrets.ACR_ADMIN_USERNAME }}" \
+            --password "${{ secrets.ACR_ADMIN_PASSWORD }}"
+      - name: Build and push server image
+        run: |
+          IMAGE="${{ steps.meta.outputs.acr_login_server }}/grove-server:${{ steps.meta.outputs.image_tag }}"
+          docker build -t "$IMAGE" ./server
+          docker push "$IMAGE"
+      - name: Build and push client image
+        run: |
+          IMAGE="${{ steps.meta.outputs.acr_login_server }}/grove-client:${{ steps.meta.outputs.image_tag }}"
+          docker build -t "$IMAGE" ./client
+          docker push "$IMAGE"
+
+  # ---------------------------------------------------------------------------
+  # Deploy the app to AKS (manifests + secrets + rollout).
+  # ---------------------------------------------------------------------------
+  deploy-aks:
+    needs: build-and-push
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'aks-deploy')
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      # Derived here (not via cross-job output) — GitHub masks secrets in
+      # cross-job outputs, which would make the value arrive empty.
+      ACR_LOGIN_SERVER: ${{ secrets.ACR_NAME }}.azurecr.io
+      IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Azure login
+        run: |
+          az login --service-principal --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+      - name: Get AKS credentials
+        run: |
+          az aks get-credentials \
+            --resource-group "${{ secrets.AKS_RESOURCE_GROUP }}" \
+            --name "${{ secrets.AKS_CLUSTER_NAME }}" \
+            --admin --overwrite-existing
+      - name: Apply namespace
+        run: kubectl apply -f k8s/namespace.yaml
+      - name: Create/update ACR imagePullSecret
+        run: |
+          ACR_USER=$(az acr credential show --name "${{ secrets.ACR_NAME }}" --query username -o tsv)
+          ACR_PASS=$(az acr credential show --name "${{ secrets.ACR_NAME }}" --query "passwords[0].value" -o tsv)
+          kubectl create secret docker-registry acr-pull-secret \
+            --namespace grove \
+            --docker-server="$ACR_LOGIN_SERVER" \
+            --docker-username="$ACR_USER" \
+            --docker-password="$ACR_PASS" \
+            --dry-run=client -o yaml | kubectl apply -f -
+      - name: Create/update app secret
+        env:
+          K8S_JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          K8S_REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+        run: |
+          kubectl create secret generic grove-server-secret \
+            --namespace grove \
+            --from-literal=MONGODB_URI="mongodb://mongo:27017/grove" \
+            --from-literal=JWT_SECRET="$K8S_JWT_SECRET" \
+            --from-literal=REDIS_PASSWORD="$K8S_REDIS_PASSWORD" \
+            --from-literal=CORS_ORIGIN="*" \
+            --dry-run=client -o yaml | kubectl apply -f -
+      - name: Deploy MongoDB and Redis
+        run: |
+          kubectl apply -f k8s/mongo.yaml
+          kubectl apply -f k8s/redis.yaml
+      - name: Deploy server and client
+        run: |
+          envsubst < k8s/server.yaml | kubectl apply -f -
+          envsubst < k8s/client.yaml | kubectl apply -f -
+      - name: Deploy ingress
+        run: kubectl apply -f k8s/ingress.yaml
+      - name: Wait for rollouts
+        run: |
+          kubectl rollout status deployment/mongo  -n grove --timeout=300s
+          kubectl rollout status deployment/redis  -n grove --timeout=120s
+          kubectl rollout status deployment/server -n grove --timeout=300s
+          kubectl rollout status deployment/client -n grove --timeout=120s
+      - name: Debug on failure
+        if: failure()
+        run: |
+          kubectl get pods -n grove -o wide
+          echo "--- server logs ---"
+          kubectl logs -l app=server -n grove --tail=50 || true
+          echo "--- server pod description ---"
+          kubectl describe pods -l app=server -n grove || true
+      - name: Print public URL
+        run: |
+          echo "Waiting for LoadBalancer IP (ingress-nginx)..."
+          for i in $(seq 1 12); do
+            IP=$(kubectl get svc ingress-nginx-controller -n ingress-nginx \
+              -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)
+            if [ -n "$IP" ]; then
+              echo "::notice title=Grove is live::http://$IP"
+              break
+            fi
+            sleep 10
+          done
