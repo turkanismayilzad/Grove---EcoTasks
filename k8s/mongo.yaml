@@ -44,16 +44,18 @@ spec:
             limits:
               cpu: 500m
               memory: 1Gi
-          readinessProbe:
-            exec:
-              command: [mongosh, --eval, "db.adminCommand('ping')"]
-            initialDelaySeconds: 30
+          startupProbe:
+            tcpSocket:
+              port: 27017
+            failureThreshold: 30
             periodSeconds: 10
-            failureThreshold: 6
+          readinessProbe:
+            tcpSocket:
+              port: 27017
+            periodSeconds: 10
           livenessProbe:
-            exec:
-              command: [mongosh, --eval, "db.adminCommand('ping')"]
-            initialDelaySeconds: 60
+            tcpSocket:
+              port: 27017
             periodSeconds: 30
       volumes:
         - name: data
