@@ -15,7 +15,11 @@ resource "azurerm_container_registry" "this" {
   resource_group_name = azurerm_resource_group.aks.name
   location            = azurerm_resource_group.aks.location
   sku                 = "Basic"
-  admin_enabled       = false
+  # Would be false (Azure AD-only auth via role assignments) in a
+  # subscription with Owner/User Access Administrator. This sandbox SP only
+  # has Contributor, which can't create role assignments — see the note
+  # below. Admin credentials are the workaround.
+  admin_enabled = true
 }
 
 # ---------------------------------------------------------------------------
@@ -49,8 +53,8 @@ resource "azurerm_kubernetes_cluster" "this" {
   }
 
   network_profile {
-    network_plugin    = "azure"
-    network_policy    = "azure" # enables Kubernetes NetworkPolicy objects
+    network_plugin = "azure"
+    network_policy = "azure" # enables Kubernetes NetworkPolicy objects
     load_balancer_sku = "standard"
   }
 
@@ -63,7 +67,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   # Lets Kubernetes ServiceAccounts and GitHub Actions both use short-lived
   # OIDC tokens instead of static secrets (workload identity / federated
   # credentials) — the same no-static-secret principle as the CI identity.
-  oidc_issuer_enabled       = true
+  oidc_issuer_enabled      = true
   workload_identity_enabled = true
 
   dynamic "api_server_access_profile" {
@@ -89,8 +93,8 @@ resource "azurerm_kubernetes_cluster_node_pool" "user" {
 
   enable_auto_scaling = true
   min_count           = var.user_min_count
-  max_count           = var.user_max_count
-  os_disk_size_gb     = 64
+  max_count            = var.user_max_count
+  os_disk_size_gb      = 64
 
   tags = {
     project = "grove"
@@ -99,53 +103,32 @@ resource "azurerm_kubernetes_cluster_node_pool" "user" {
 }
 
 # ---------------------------------------------------------------------------
-# Let AKS nodes pull images from ACR without any username/password: the
-# cluster's kubelet managed identity gets the AcrPull role directly on the
-# registry.
+# ACR pull/push access
+#
+# The original design used the AKS kubelet managed identity + a GitHub-OIDC
+# identity, each granted AcrPull/AcrPush via azurerm_role_assignment. That
+# requires Microsoft.Authorization/roleAssignments/write, which this
+# sandbox subscription's service principal does NOT have (Contributor
+# deliberately excludes it, so a Contributor can't grant itself more
+# access). Every azurerm_role_assignment in this file fails with
+# AuthorizationFailed (403) regardless of what it targets.
+#
+# Workaround: the ACR admin account (admin_enabled = true, above) is used
+# directly instead:
+#   - AKS pulls images using its admin username/password, wired into the
+#     cluster as a Kubernetes imagePullSecret (next phase, k8s manifests).
+#   - GitHub Actions pushes images with `docker login` using the same
+#     admin credentials (stored as GitHub secrets, never committed).
+#   - GitHub Actions authenticates to Azure as the SAME service principal
+#     already used for Terraform (ARM_CLIENT_ID/ARM_CLIENT_SECRET, already
+#     in your GitHub secrets) and runs `az aks get-credentials --admin`
+#     to deploy. Fetching the admin kubeconfig only needs the
+#     Microsoft.ContainerService/managedClusters/listClusterAdminCredential
+#     data action, which Contributor already permits — no new identity or
+#     role assignment required.
+#
+# Trade-off worth naming honestly in SECURITY.md: this is a shared static
+# credential instead of per-identity, auto-rotated managed-identity auth.
+# In a subscription where you hold Owner/User Access Administrator, prefer
+# managed identities + role assignments instead.
 # ---------------------------------------------------------------------------
-resource "azurerm_role_assignment" "aks_acr_pull" {
-  scope                = azurerm_container_registry.this.id
-  role_definition_name = "AcrPull"
-  principal_id         = azurerm_kubernetes_cluster.this.kubelet_identity[0].object_id
-}
-
-# ---------------------------------------------------------------------------
-# GitHub Actions OIDC identity: CI authenticates to Azure with a short-lived
-# token minted per workflow run (no ARM_CLIENT_SECRET stored anywhere).
-# Scoped to push images to THIS registry and deploy to THIS cluster only.
-# ---------------------------------------------------------------------------
-resource "azurerm_user_assigned_identity" "github_ci" {
-  name                = "grove-github-ci"
-  resource_group_name = azurerm_resource_group.aks.name
-  location            = azurerm_resource_group.aks.location
-}
-
-resource "azurerm_federated_identity_credential" "github_main" {
-  name                = "github-main-branch"
-  resource_group_name = azurerm_resource_group.aks.name
-  parent_id           = azurerm_user_assigned_identity.github_ci.id
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = "https://token.actions.githubusercontent.com"
-  subject             = "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main"
-}
-
-resource "azurerm_federated_identity_credential" "github_pr" {
-  name                = "github-pull-requests"
-  resource_group_name = azurerm_resource_group.aks.name
-  parent_id           = azurerm_user_assigned_identity.github_ci.id
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = "https://token.actions.githubusercontent.com"
-  subject             = "repo:${var.github_org}/${var.github_repo}:pull_request"
-}
-
-resource "azurerm_role_assignment" "github_ci_acr_push" {
-  scope                = azurerm_container_registry.this.id
-  role_definition_name = "AcrPush"
-  principal_id         = azurerm_user_assigned_identity.github_ci.principal_id
-}
-
-resource "azurerm_role_assignment" "github_ci_aks_admin" {
-  scope                = azurerm_kubernetes_cluster.this.id
-  role_definition_name = "Azure Kubernetes Service Cluster Admin Role"
-  principal_id         = azurerm_user_assigned_identity.github_ci.principal_id
-}

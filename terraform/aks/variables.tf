@@ -78,15 +78,3 @@ variable "aks_authorized_ip_ranges" {
   type        = list(string)
   default     = []
 }
-
-# --- GitHub OIDC (federated identity, no long-lived Azure secret for CI) ---
-variable "github_org" {
-  description = "GitHub org/user that owns the repo, for the OIDC federated credential subject."
-  type        = string
-}
-
-variable "github_repo" {
-  description = "GitHub repo name (without org), for the OIDC federated credential subject."
-  type        = string
-  default     = "Grove---EcoTasks"
-}
