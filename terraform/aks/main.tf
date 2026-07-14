@@ -53,8 +53,8 @@ resource "azurerm_kubernetes_cluster" "this" {
   }
 
   network_profile {
-    network_plugin = "azure"
-    network_policy = "azure" # enables Kubernetes NetworkPolicy objects
+    network_plugin    = "azure"
+    network_policy    = "azure" # enables Kubernetes NetworkPolicy objects
     load_balancer_sku = "standard"
   }
 
@@ -67,7 +67,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   # Lets Kubernetes ServiceAccounts and GitHub Actions both use short-lived
   # OIDC tokens instead of static secrets (workload identity / federated
   # credentials) — the same no-static-secret principle as the CI identity.
-  oidc_issuer_enabled      = true
+  oidc_issuer_enabled       = true
   workload_identity_enabled = true
 
   dynamic "api_server_access_profile" {
@@ -93,8 +93,8 @@ resource "azurerm_kubernetes_cluster_node_pool" "user" {
 
   enable_auto_scaling = true
   min_count           = var.user_min_count
-  max_count            = var.user_max_count
-  os_disk_size_gb      = 64
+  max_count           = var.user_max_count
+  os_disk_size_gb     = 64
 
   tags = {
     project = "grove"
