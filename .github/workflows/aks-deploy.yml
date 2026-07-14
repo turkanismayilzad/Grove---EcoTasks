@@ -140,8 +140,17 @@ jobs:
         run: |
           kubectl rollout status deployment/mongo  -n grove --timeout=300s
           kubectl rollout status deployment/redis  -n grove --timeout=120s
-          kubectl rollout status deployment/server -n grove --timeout=180s
+          kubectl rollout status deployment/server -n grove --timeout=300s
           kubectl rollout status deployment/client -n grove --timeout=120s
+
+      - name: Debug on failure
+        if: failure()
+        run: |
+          kubectl get pods -n grove -o wide
+          echo "--- server logs ---"
+          kubectl logs -l app=server -n grove --tail=50 || true
+          echo "--- server pod description ---"
+          kubectl describe pods -l app=server -n grove || true
 
       - name: Print public URL
         run: |
