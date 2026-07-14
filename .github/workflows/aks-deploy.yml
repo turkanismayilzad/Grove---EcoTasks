@@ -17,11 +17,6 @@ name: Build and Deploy to AKS
 on:
   push:
     branches: [main, aks-test]
-    paths:
-      - "client/**"
-      - "server/**"
-      - "k8s/**"
-      - ".github/workflows/aks-deploy.yml"
   workflow_dispatch:
 
 jobs:
