@@ -98,21 +98,27 @@ jobs:
         run: kubectl apply -f k8s/namespace.yaml
 
       - name: Create/update ACR imagePullSecret
+        env:
+          DOCKER_USERNAME: ${{ secrets.ACR_ADMIN_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.ACR_ADMIN_PASSWORD }}
         run: |
           kubectl create secret docker-registry acr-pull-secret \
             --namespace grove \
             --docker-server="$ACR_LOGIN_SERVER" \
-            --docker-username="${{ secrets.ACR_ADMIN_USERNAME }}" \
-            --docker-password="${{ secrets.ACR_ADMIN_PASSWORD }}" \
+            --docker-username="$DOCKER_USERNAME" \
+            --docker-password="$DOCKER_PASSWORD" \
             --dry-run=client -o yaml | kubectl apply -f -
 
       - name: Create/update app secret
+        env:
+          K8S_JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          K8S_REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
         run: |
           kubectl create secret generic grove-server-secret \
             --namespace grove \
             --from-literal=MONGODB_URI="mongodb://mongo:27017/grove" \
-            --from-literal=JWT_SECRET="${{ secrets.JWT_SECRET }}" \
-            --from-literal=REDIS_PASSWORD="${{ secrets.REDIS_PASSWORD }}" \
+            --from-literal=JWT_SECRET="$K8S_JWT_SECRET" \
+            --from-literal=REDIS_PASSWORD="$K8S_REDIS_PASSWORD" \
             --from-literal=CORS_ORIGIN="*" \
             --dry-run=client -o yaml | kubectl apply -f -
 
