@@ -25,7 +25,14 @@ output "oidc_issuer_url" {
   value = azurerm_kubernetes_cluster.this.oidc_issuer_url
 }
 
-output "github_ci_client_id" {
-  description = "Client ID of the GitHub OIDC identity. Feed this into GitHub Actions as AZURE_CLIENT_ID — no secret needed alongside it."
-  value       = azurerm_user_assigned_identity.github_ci.client_id
+output "acr_admin_username" {
+  description = "ACR admin username. Feed into GitHub secrets / the k8s imagePullSecret."
+  value       = azurerm_container_registry.this.admin_username
+  sensitive   = true
+}
+
+output "acr_admin_password" {
+  description = "ACR admin password. Feed into GitHub secrets / the k8s imagePullSecret. Rotate via `az acr credential renew` if ever exposed."
+  value       = azurerm_container_registry.this.admin_password
+  sensitive   = true
 }
