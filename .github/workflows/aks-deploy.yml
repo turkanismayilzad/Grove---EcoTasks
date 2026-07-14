@@ -98,15 +98,14 @@ jobs:
         run: kubectl apply -f k8s/namespace.yaml
 
       - name: Create/update ACR imagePullSecret
-        env:
-          DOCKER_USERNAME: ${{ secrets.ACR_ADMIN_USERNAME }}
-          DOCKER_PASSWORD: ${{ secrets.ACR_ADMIN_PASSWORD }}
         run: |
+          ACR_USER=$(az acr credential show --name "${{ secrets.ACR_NAME }}" --query username -o tsv)
+          ACR_PASS=$(az acr credential show --name "${{ secrets.ACR_NAME }}" --query "passwords[0].value" -o tsv)
           kubectl create secret docker-registry acr-pull-secret \
             --namespace grove \
             --docker-server="$ACR_LOGIN_SERVER" \
-            --docker-username="$DOCKER_USERNAME" \
-            --docker-password="$DOCKER_PASSWORD" \
+            --docker-username="$ACR_USER" \
+            --docker-password="$ACR_PASS" \
             --dry-run=client -o yaml | kubectl apply -f -
 
       - name: Create/update app secret
