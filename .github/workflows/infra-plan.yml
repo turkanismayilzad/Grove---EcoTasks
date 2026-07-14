@@ -8,7 +8,14 @@ on:
       - ".github/workflows/infra-apply.yml"
 
 jobs:
+  # The subscription wipes resource groups daily, so the Terraform state
+  # storage may not exist anymore — recreate it (idempotent) before init.
+  bootstrap:
+    uses: ./.github/workflows/infra-bootstrap.yml
+    secrets: inherit
+
   plan:
+    needs: bootstrap
     runs-on: ubuntu-latest
 
     defaults:
@@ -20,7 +27,6 @@ jobs:
       ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
       ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
       ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
-      ARM_USE_AZUREAD: "true"
       TF_VAR_ssh_become_password: ${{ secrets.SSH_BECOME_PASSWORD }}
 
     steps:
@@ -34,6 +40,24 @@ jobs:
 
       - name: Terraform fmt check
         run: terraform fmt -check -recursive
+
+      # The backend authenticates with the storage access key instead of
+      # Azure AD RBAC: the state account is recreated daily and fresh blob
+      # role assignments take minutes to propagate (403 in init), while key
+      # access via Contributor works immediately.
+      - name: Get state storage access key
+        run: |
+          az login --service-principal \
+            --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" \
+            --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          echo "ARM_ACCESS_KEY=$ACCOUNT_KEY" >> "$GITHUB_ENV"
 
       - name: Terraform init
         run: |

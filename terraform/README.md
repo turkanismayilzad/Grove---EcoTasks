@@ -20,35 +20,43 @@ The VM is created with:
 Output `public_ip` is what `.github/workflows/infra-apply.yml` hands to
 `.github/workflows/deploy.yml` (the Ansible workflow) as `server_ip`.
 
-## One-time bootstrap (do this manually, outside Terraform)
+## One-time bootstrap (outside Terraform)
 
 Terraform needs somewhere to store its own state, and an identity to
 authenticate as — both have to exist before the first `terraform init`.
 
+Step 2 (the service principal) is always manual — it's the identity CI logs
+in as, so it can't create itself. Step 1 (state storage) is automated in
+`.github/workflows/infra-bootstrap.yml`, which `infra-apply.yml` and
+`infra-plan.yml` run before every `terraform init` — necessary because this
+subscription wipes resource groups daily, so the state storage has to be
+recreated on demand. The steps are idempotent, so it's a no-op when the
+storage already exists. It can also be dispatched manually, or done by hand:
+
 1. **Resource group + storage account for remote state:**
 
    ```bash
-   az group create -n grove-tfstate-rg -l westeurope
+   az group create -n grove-tfstate-rg -l uaenorth
    az storage account create -n grovetfstate<unique-suffix> \
-     -g grove-tfstate-rg -l westeurope --sku Standard_LRS
+     -g grove-tfstate-rg -l uaenorth --sku Standard_LRS
    az storage container create -n tfstate \
      --account-name grovetfstate<unique-suffix> --auth-mode login
    ```
 
-2. **Service principal for CI (Contributor on the subscription, plus Storage
-   Blob Data Contributor on the state storage account so it can read/write
-   state over Azure AD auth instead of a shared key):**
+2. **Service principal for CI (Contributor on the subscription):**
 
    ```bash
    az ad sp create-for-rbac --name grove-terraform-ci \
      --role Contributor --scopes /subscriptions/<subscription-id> \
      --sdk-auth
-
-   az role assignment create \
-     --assignee <sp-app-id> \
-     --role "Storage Blob Data Contributor" \
-     --scope /subscriptions/<subscription-id>/resourceGroups/grove-tfstate-rg/providers/Microsoft.Storage/storageAccounts/grovetfstate<unique-suffix>
    ```
+
+   State blob access uses the storage account access key (fetched at
+   runtime via the Contributor role and passed to the backend as
+   `ARM_ACCESS_KEY`), not Azure AD data-plane RBAC — a fresh
+   "Storage Blob Data Contributor" assignment takes minutes to propagate,
+   which broke `terraform init` on a state account that gets recreated
+   daily.
 
 ## Required GitHub Actions secrets
 
@@ -86,7 +94,8 @@ terraform init \
   -backend-config="container_name=tfstate" \
   -backend-config="key=grove-monitoring.tfstate"
 
-export ARM_USE_AZUREAD=true
+export ARM_ACCESS_KEY=$(az storage account keys list \
+  -g grove-tfstate-rg -n grovetfstate<unique-suffix> --query '[0].value' -o tsv)
 export TF_VAR_ssh_become_password='...'   # matches what you'll export as SSH_BECOME_PASSWORD for ansible
 terraform apply
 ```
