@@ -1,0 +1,57 @@
+# Image is set at deploy time: CI runs envsubst to replace
+# ${ACR_LOGIN_SERVER} and ${IMAGE_TAG} before kubectl apply.
+# The nginx inside this container proxies /api/ → http://server:4000,
+# which resolves to the server Service in the same namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: client
+  namespace: grove
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: client
+  template:
+    metadata:
+      labels:
+        app: client
+    spec:
+      imagePullSecrets:
+        - name: acr-pull-secret
+      containers:
+        - name: client
+          image: ${ACR_LOGIN_SERVER}/grove-client:${IMAGE_TAG}
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: client
+  namespace: grove
+spec:
+  selector:
+    app: client
+  ports:
+    - port: 80
+      targetPort: 80
