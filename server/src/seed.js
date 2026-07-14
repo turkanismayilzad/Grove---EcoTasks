@@ -11,11 +11,11 @@ const PLACEHOLDER =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const demoUsers = [
-  { username: 'aygun', password: 'grove123', points: 5400, coins: 2300, bio: 'Bakının yaşıl könüllüsü 🌿', problemsSolved: 4, tasksCompleted: 60 },
-  { username: 'elvin', password: 'grove123', points: 2150, coins: 1200, bio: 'Velosipedçi 🚲', problemsSolved: 2, tasksCompleted: 41 },
-  { username: 'nigar', password: 'grove123', points: 820, coins: 640, bio: 'Sıfır tullantı həvəskarı', problemsSolved: 1, tasksCompleted: 22 },
-  { username: 'murad', password: 'grove123', points: 340, coins: 180, bio: '', problemsSolved: 0, tasksCompleted: 9 },
-  { username: 'lale', password: 'grove123', points: 90, coins: 40, bio: 'Yeni başlayan 🌱', isPrivate: true, problemsSolved: 0, tasksCompleted: 3 },
+  { username: 'aygun', email: 'aygun@grove.az', password: 'grove123', points: 5400, coins: 2300, bio: 'Bakının yaşıl könüllüsü 🌿', problemsSolved: 4, tasksCompleted: 60 },
+  { username: 'elvin', email: 'elvin@grove.az', password: 'grove123', points: 2150, coins: 1200, bio: 'Velosipedçi 🚲', problemsSolved: 2, tasksCompleted: 41 },
+  { username: 'nigar', email: 'nigar@grove.az', password: 'grove123', points: 820, coins: 640, bio: 'Sıfır tullantı həvəskarı', problemsSolved: 1, tasksCompleted: 22 },
+  { username: 'murad', email: 'murad@grove.az', password: 'grove123', points: 340, coins: 180, bio: '', problemsSolved: 0, tasksCompleted: 9 },
+  { username: 'lale', email: 'lale@grove.az', password: 'grove123', points: 90, coins: 40, bio: 'Yeni başlayan 🌱', isPrivate: true, problemsSolved: 0, tasksCompleted: 3 },
 ];
 
 const problemSeeds = [
@@ -35,7 +35,7 @@ async function run() {
     const passwordHash = await bcrypt.hash(u.password, 10);
     created.push(await User.create({ ...u, username: u.username, passwordHash }));
   }
-  console.log(`Created ${created.length} users (password for all: grove123)`);
+  console.log(`Created ${created.length} users (password: grove123, email: <username>@grove.az)`);
 
   // simple follow graph
   created[1].following.push(created[0]._id); created[0].followers.push(created[1]._id);

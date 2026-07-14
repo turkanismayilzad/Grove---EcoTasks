@@ -15,6 +15,22 @@ const D: Dict = {
   noAccount: { az: 'Hesabın yoxdur? Qeydiyyatdan keç', en: "No account? Sign up" },
   haveAccount: { az: 'Artıq hesabın var? Daxil ol', en: 'Already have an account? Log in' },
   demoHint: { az: 'Demo: aygun / grove123', en: 'Demo: aygun / grove123' },
+  forgotPassword: { az: 'Şifrəni unutdum?', en: 'Forgot password?' },
+  resetPassword: { az: 'Şifrəni yenilə', en: 'Reset password' },
+  newPassword: { az: 'Yeni şifrə', en: 'New password' },
+  phone: { az: 'Telefon nömrəsi', en: 'Phone number' },
+  email: { az: 'E-poçt', en: 'Email' },
+  sendCode: { az: 'Kod göndər', en: 'Send code' },
+  otpCode: { az: '6 rəqəmli kod', en: '6-digit code' },
+  otpSentInfo: { az: 'Kod e-poçtuna göndərildi. 10 dəqiqə ərzində etibarlıdır.', en: 'A code was sent to your email. Valid for 10 minutes.' },
+  resendCode: { az: 'Kodu yenidən göndər', en: 'Resend code' },
+  backToLogin: { az: '← Girişə qayıt', en: '← Back to login' },
+  passwordRule: { az: 'Ən azı 8 simvol, 1 böyük hərf və ya xüsusi işarə', en: 'At least 8 chars, 1 uppercase or special character' },
+  aboutTitle: { az: 'Grove nədir?', en: 'What is Grove?' },
+  aboutBody: {
+    az: 'Grove ekoloji vərdişləri oyuna çevirən platformadır. Gündəlik tapşırıqları tamamla, ətrafındakı ekoloji problemləri xəritədə bildir və həll et, xal və sikkə qazan, çarxı fırlat və mükafatlar qazan. Kiçik addımlar birlikdə böyük dəyişiklik yaradır. 🌿',
+    en: 'Grove turns eco-friendly habits into a game. Complete daily tasks, report and resolve environmental problems on the map, earn points and coins, spin the wheel and win rewards. Small steps together make a big difference. 🌿',
+  },
 
   // Nav
   navTasks: { az: 'Tapşırıq', en: 'Tasks' },
@@ -68,15 +84,19 @@ const D: Dict = {
   image: { az: 'Şəkil', en: 'Image' },
   share: { az: 'Paylaş', en: 'Share' },
   delete: { az: 'Sil', en: 'Delete' },
+  edit: { az: 'Redaktə et', en: 'Edit' },
+  removeImage: { az: 'Şəkli sil', en: 'Remove image' },
+  addImage: { az: 'Şəkil əlavə et', en: 'Add image' },
+  invalidImageType: { az: 'Yalnız PNG, JPG və ya JPEG şəkilləri qəbul edilir', en: 'Only PNG, JPG or JPEG images are allowed' },
   feedEmpty: { az: 'Hələ paylaşım yoxdur. İzlədiyin insanların paylaşımları burada görünəcək.', en: 'No posts yet. Posts from people you follow will appear here.' },
   writeComment: { az: 'Şərh yaz...', en: 'Write a comment...' },
 
   // Wheel
-  coinWheel: { az: 'Coin Çarxı', en: 'Coin Wheel' },
-  coin: { az: 'coin', en: 'coins' },
+  coinWheel: { az: 'Sikkə Çarxı', en: 'Coin Wheel' },
+  coin: { az: 'sikkə', en: 'coins' },
   spin: { az: 'Fırlat', en: 'Spin' },
   spinning: { az: 'Fırlanır...', en: 'Spinning...' },
-  notEnoughCoins: { az: 'Kifayət qədər coin yoxdur', en: 'Not enough coins' },
+  notEnoughCoins: { az: 'Kifayət qədər sikkə yoxdur', en: 'Not enough coins' },
 
   // Leaderboard
   leaderboard: { az: 'Liderlik Cədvəli', en: 'Leaderboard' },
@@ -87,6 +107,15 @@ const D: Dict = {
   // Search
   search: { az: 'Axtar', en: 'Search' },
   searchPlaceholder: { az: 'İstifadəçi adı axtar...', en: 'Search username...' },
+  mapSearchPlaceholder: { az: 'Məkan axtar...', en: 'Search a place...' },
+  placeNotFound: { az: 'Məkan tapılmadı', en: 'Place not found' },
+
+  // Time (relative)
+  justNow: { az: 'indicə', en: 'just now' },
+  minutesAgo: { az: 'dəqiqə əvvəl', en: 'min ago' },
+  hoursAgo: { az: 'saat əvvəl', en: 'h ago' },
+  daysAgo: { az: 'gün əvvəl', en: 'd ago' },
+  today: { az: 'Bu gün', en: 'Today' },
 
   // Profile
   profile: { az: 'Profil', en: 'Profile' },
@@ -96,6 +125,10 @@ const D: Dict = {
   s_followers: { az: 'İzləyici', en: 'Followers' },
   editProfile: { az: 'Profili redaktə et', en: 'Edit profile' },
   save: { az: 'Yadda saxla', en: 'Save' },
+  bioLabel: { az: 'Biyouqrafiya', en: 'Bio' },
+  changeUsername: { az: 'İstifadəçi adı', en: 'Username' },
+  changePassword: { az: 'Yeni şifrə (dəyişmək istəmirsənsə boş burax)', en: 'New password (leave blank to keep)' },
+  saved: { az: 'Yadda saxlanıldı ✅', en: 'Saved ✅' },
   private: { az: '🔒 Gizli', en: '🔒 Private' },
   public: { az: '🌍 Açıq', en: '🌍 Public' },
   follow: { az: 'İzlə', en: 'Follow' },
@@ -149,4 +182,23 @@ export function useT() {
 // Translate a tier name coming from the backend (Azerbaijani).
 export function tierKey(tier: string) {
   return `tier_${tier}`;
+}
+
+// Relative time like Instagram: "indicə", "20 dəqiqə əvvəl", "3 saat əvvəl".
+export function timeAgo(dateStr: string, lang: Lang) {
+  const then = new Date(dateStr).getTime();
+  const min = Math.floor((Date.now() - then) / 60000);
+  if (min < 1) return D.justNow[lang];
+  if (min < 60) return `${min} ${D.minutesAgo[lang]}`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} ${D.hoursAgo[lang]}`;
+  const days = Math.floor(h / 24);
+  if (days < 7) return `${days} ${D.daysAgo[lang]}`;
+  return new Date(dateStr).toLocaleDateString(lang === 'az' ? 'az' : 'en');
+}
+
+// Hook returning a relative-time formatter bound to the current language.
+export function useTimeAgo() {
+  const lang = useI18n((s) => s.lang);
+  return (dateStr: string) => timeAgo(dateStr, lang);
 }

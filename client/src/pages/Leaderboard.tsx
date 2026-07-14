@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/Header';
+import { RowSkeleton, Skeleton } from '../components/Skeleton';
 import { get } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useT, tierKey } from '../lib/i18n';
@@ -19,12 +20,15 @@ export default function Leaderboard() {
   const { user } = useAuth();
   const [rows, setRows] = useState<Row[]>([]);
   const [me, setMe] = useState<{ rank: number | null; points: number; pointsBehind: number } | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    get('/leaderboard').then((d) => {
-      setRows(d.leaderboard);
-      setMe(d.me);
-    });
+    get('/leaderboard')
+      .then((d) => {
+        setRows(d.leaderboard);
+        setMe(d.me);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   const podium = rows.slice(0, 3);
@@ -36,6 +40,21 @@ export default function Leaderboard() {
     <div>
       <Header title={t('leaderboard')} />
       <div className="p-4">
+        {loading && (
+          <div>
+            <div className="mb-4 flex items-end justify-center gap-3">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex flex-col items-center gap-2">
+                  <Skeleton className="h-12 w-12 rounded-full" />
+                  <Skeleton className="h-16 w-16 rounded-t-lg" />
+                </div>
+              ))}
+            </div>
+            <div className="space-y-2">
+              {[0, 1, 2, 3, 4].map((i) => <RowSkeleton key={i} />)}
+            </div>
+          </div>
+        )}
         <div className="mb-4 flex items-end justify-center gap-2">
           {podiumOrder.map((r, i) => (
             <Link to={`/u/${r.username}`} key={r.id} className="flex flex-col items-center">

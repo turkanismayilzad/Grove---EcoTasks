@@ -16,20 +16,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # --- Redis (cache) ---
-  redis:
-    image: redis:7-alpine
-    container_name: grove-redis
-    restart: unless-stopped
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-groveredispass}"]
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-groveredispass}", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   # --- Grove API ---
   server:
     build: ./server
@@ -38,16 +24,17 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     environment:
       PORT: 4000
       MONGODB_URI: mongodb://mongo:27017/grove
       JWT_SECRET: ${JWT_SECRET:-grove-dev-secret-change-me}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-groveredispass}
+      # SMTP for password-recovery OTP emails (unset → OTP logged to server console)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     ports:
       - "4000:4000"
 
