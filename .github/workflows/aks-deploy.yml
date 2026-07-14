@@ -138,10 +138,10 @@ jobs:
 
       - name: Wait for rollouts
         run: |
-          kubectl rollout status deployment/mongo  -n grove --timeout=120s
-          kubectl rollout status deployment/redis  -n grove --timeout=60s
-          kubectl rollout status deployment/server -n grove --timeout=120s
-          kubectl rollout status deployment/client -n grove --timeout=60s
+          kubectl rollout status deployment/mongo  -n grove --timeout=300s
+          kubectl rollout status deployment/redis  -n grove --timeout=120s
+          kubectl rollout status deployment/server -n grove --timeout=180s
+          kubectl rollout status deployment/client -n grove --timeout=120s
 
       - name: Print public URL
         run: |
