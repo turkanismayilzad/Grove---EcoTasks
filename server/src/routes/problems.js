@@ -2,6 +2,7 @@ import { Router } from 'express';
 import EcoProblem from '../models/EcoProblem.js';
 import Notification from '../models/Notification.js';
 import { auth } from '../middleware/auth.js';
+import { isAllowedImage, IMAGE_ERROR } from '../lib/image.js';
 
 const router = Router();
 
@@ -31,6 +32,7 @@ router.post('/', auth, async (req, res) => {
   if (!title || !photo || lat == null || lng == null) {
     return res.status(400).json({ error: 'Başlıq, foto və koordinat tələb olunur' });
   }
+  if (!isAllowedImage(photo)) return res.status(400).json({ error: IMAGE_ERROR });
   const problem = await EcoProblem.create({
     title,
     description: description || '',
@@ -68,6 +70,7 @@ router.post('/:id/claim', auth, async (req, res) => {
 router.post('/:id/resolve', auth, async (req, res) => {
   const { resolvePhoto } = req.body;
   if (!resolvePhoto) return res.status(400).json({ error: 'Həll fotosu mütləqdir — fotoşəkilsiz həll qəbul edilmir' });
+  if (!isAllowedImage(resolvePhoto)) return res.status(400).json({ error: IMAGE_ERROR });
 
   const problem = await EcoProblem.findById(req.params.id);
   if (!problem) return res.status(404).json({ error: 'Problem tapılmadı' });

@@ -1,34 +1,17 @@
 import { NavLink } from 'react-router-dom';
-import { useEffect, useState } from 'react';
-import { get } from '../lib/api';
 import { useT } from '../lib/i18n';
 
 export default function NavBar() {
   const t = useT();
+  // Icon-only bottom bar. Profile lives here now; notifications moved to the header.
   const items = [
     { to: '/', icon: '🌿', label: t('navTasks') },
     { to: '/map', icon: '🗺️', label: t('navMap') },
     { to: '/feed', icon: '🍃', label: t('navFeed') },
     { to: '/wheel', icon: '🎡', label: t('navWheel') },
     { to: '/leaderboard', icon: '🏆', label: t('navRank') },
+    { to: '/profile', icon: '👤', label: t('profile') },
   ];
-  const [unread, setUnread] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const { unread } = await get('/notifications');
-        if (alive) setUnread(unread);
-      } catch {}
-    };
-    load();
-    const id = setInterval(load, 20000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, []);
 
   return (
     <nav className="fixed bottom-0 left-1/2 z-10 flex w-full max-w-md -translate-x-1/2 items-stretch justify-around border-t bg-white">
@@ -36,28 +19,16 @@ export default function NavBar() {
         <NavLink
           key={it.to}
           to={it.to}
+          end={it.to === '/'}
+          aria-label={it.label}
+          title={it.label}
           className={({ isActive }) =>
-            `flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] ${isActive ? 'text-grove-600' : 'text-slate-400'}`
+            `flex flex-1 flex-col items-center justify-center py-3 ${isActive ? 'text-grove-600' : 'text-slate-400'}`
           }
         >
-          <span className="text-xl">{it.icon}</span>
-          {it.label}
+          <span className="text-2xl">{it.icon}</span>
         </NavLink>
       ))}
-      <NavLink
-        to="/notifications"
-        className={({ isActive }) =>
-          `relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] ${isActive ? 'text-grove-600' : 'text-slate-400'}`
-        }
-      >
-        <span className="text-xl">🔔</span>
-        {unread > 0 && (
-          <span className="absolute right-3 top-1 rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">
-            {unread}
-          </span>
-        )}
-        {t('navNotif')}
-      </NavLink>
     </nav>
   );
 }

@@ -3,8 +3,14 @@ import mongoose from 'mongoose';
 const userSchema = new mongoose.Schema(
   {
     username: { type: String, required: true, unique: true, trim: true, lowercase: true },
+    // Unique when present; sparse so accounts created before email became mandatory still load.
+    email: { type: String, trim: true, lowercase: true, index: { unique: true, sparse: true } },
     phone: { type: String, default: '' },
     passwordHash: { type: String, required: true },
+    // Password recovery via email OTP
+    resetOtpHash: { type: String, default: null },
+    resetOtpExpires: { type: Date, default: null },
+    resetOtpAttempts: { type: Number, default: 0 },
     bio: { type: String, default: '' },
     avatar: { type: String, default: '' }, // data URL or empty
     points: { type: Number, default: 0 }, // ⭐ xal — public, leaderboard

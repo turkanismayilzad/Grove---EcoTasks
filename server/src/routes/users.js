@@ -34,7 +34,8 @@ router.get('/:username', auth, async (req, res) => {
   if (canSee) {
     posts = await Post.find({ author: user._id }).sort({ createdAt: -1 }).populate('author', 'username avatar');
   }
-  res.json({ profile: { ...user.publicProfile(canSee), phone: canSee ? user.phone : '' }, posts, relationship });
+  // Phone is private — only ever returned to the account owner.
+  res.json({ profile: { ...user.publicProfile(canSee), phone: isSelf ? user.phone : '' }, posts, relationship });
 });
 
 // POST /api/users/:id/follow — follow or send request
