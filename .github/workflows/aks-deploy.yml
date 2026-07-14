@@ -16,7 +16,7 @@ name: Build and Deploy to AKS
 
 on:
   push:
-    branches: [main]
+    branches: [main, aks-test]
     paths:
       - "client/**"
       - "server/**"
