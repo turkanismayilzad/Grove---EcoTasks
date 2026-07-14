@@ -11,7 +11,14 @@ on:
         default: apply
 
 jobs:
+  # The subscription wipes resource groups daily, so the Terraform state
+  # storage may not exist anymore — recreate it (idempotent) before init.
+  bootstrap:
+    uses: ./.github/workflows/infra-bootstrap.yml
+    secrets: inherit
+
   provision:
+    needs: bootstrap
     runs-on: ubuntu-latest
     environment: production
 
@@ -24,7 +31,6 @@ jobs:
       ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
       ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
       ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
-      ARM_USE_AZUREAD: "true"
       TF_VAR_acr_name: ${{ secrets.ACR_NAME }}
       TF_VAR_github_org: ${{ github.repository_owner }}
 
@@ -41,6 +47,20 @@ jobs:
         with:
           terraform_version: "1.9.8"
           terraform_wrapper: false
+
+      - name: Get state storage access key
+        run: |
+          az login --service-principal \
+            --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" \
+            --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          echo "ARM_ACCESS_KEY=$ACCOUNT_KEY" >> "$GITHUB_ENV"
 
       - name: Terraform init
         run: |
