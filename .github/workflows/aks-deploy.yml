@@ -71,8 +71,10 @@ jobs:
       ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
       ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
       ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
-      # These two are consumed by envsubst when applying server.yaml and client.yaml.
-      ACR_LOGIN_SERVER: ${{ needs.build-and-push.outputs.acr_login_server }}
+      # ACR_LOGIN_SERVER is derived here rather than passed from build-and-push
+      # outputs — GitHub masks secrets in cross-job outputs, which would make
+      # the value arrive empty in this job.
+      ACR_LOGIN_SERVER: ${{ secrets.ACR_NAME }}.azurecr.io
       IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
 
     steps:
