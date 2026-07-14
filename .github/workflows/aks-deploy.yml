@@ -1,0 +1,150 @@
+name: Build and Deploy to AKS
+
+# Runs on every push to main that touches app code or manifests.
+# Also available as a manual trigger (workflow_dispatch) for redeployments.
+#
+# Prerequisites (run once before first deploy):
+#   1. Provision AKS/ACR via the "Provision AKS/ACR" workflow.
+#   2. Add these GitHub Actions secrets (in addition to the ARM_* ones
+#      already in place):
+#        ACR_ADMIN_USERNAME  — `terraform output -raw acr_admin_username`
+#        ACR_ADMIN_PASSWORD  — `terraform output -raw acr_admin_password`
+#        AKS_RESOURCE_GROUP  — grove-aks-rg  (or your override)
+#        AKS_CLUSTER_NAME    — grove-aks     (or your override)
+#        JWT_SECRET          — any strong random string
+#        REDIS_PASSWORD      — any strong random string
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "client/**"
+      - "server/**"
+      - "k8s/**"
+      - ".github/workflows/aks-deploy.yml"
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    environment: production
+
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      acr_login_server: ${{ steps.meta.outputs.acr_login_server }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Derive image metadata
+        id: meta
+        run: |
+          echo "image_tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "acr_login_server=${{ secrets.ACR_NAME }}.azurecr.io" >> "$GITHUB_OUTPUT"
+
+      - name: Docker login to ACR
+        run: |
+          docker login "${{ secrets.ACR_NAME }}.azurecr.io" \
+            --username "${{ secrets.ACR_ADMIN_USERNAME }}" \
+            --password "${{ secrets.ACR_ADMIN_PASSWORD }}"
+
+      - name: Build and push server image
+        run: |
+          IMAGE="${{ steps.meta.outputs.acr_login_server }}/grove-server:${{ steps.meta.outputs.image_tag }}"
+          docker build -t "$IMAGE" ./server
+          docker push "$IMAGE"
+
+      - name: Build and push client image
+        run: |
+          IMAGE="${{ steps.meta.outputs.acr_login_server }}/grove-client:${{ steps.meta.outputs.image_tag }}"
+          docker build -t "$IMAGE" ./client
+          docker push "$IMAGE"
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: production
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      # These two are consumed by envsubst when applying server.yaml and client.yaml.
+      ACR_LOGIN_SERVER: ${{ needs.build-and-push.outputs.acr_login_server }}
+      IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Azure login
+        run: |
+          az login --service-principal \
+            --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" \
+            --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+
+      - name: Get AKS credentials
+        run: |
+          az aks get-credentials \
+            --resource-group "${{ secrets.AKS_RESOURCE_GROUP }}" \
+            --name "${{ secrets.AKS_CLUSTER_NAME }}" \
+            --admin --overwrite-existing
+
+      - name: Apply namespace
+        run: kubectl apply -f k8s/namespace.yaml
+
+      - name: Create/update ACR imagePullSecret
+        run: |
+          kubectl create secret docker-registry acr-pull-secret \
+            --namespace grove \
+            --docker-server="$ACR_LOGIN_SERVER" \
+            --docker-username="${{ secrets.ACR_ADMIN_USERNAME }}" \
+            --docker-password="${{ secrets.ACR_ADMIN_PASSWORD }}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create/update app secret
+        run: |
+          kubectl create secret generic grove-server-secret \
+            --namespace grove \
+            --from-literal=MONGODB_URI="mongodb://mongo:27017/grove" \
+            --from-literal=JWT_SECRET="${{ secrets.JWT_SECRET }}" \
+            --from-literal=REDIS_PASSWORD="${{ secrets.REDIS_PASSWORD }}" \
+            --from-literal=CORS_ORIGIN="*" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Deploy MongoDB and Redis
+        run: |
+          kubectl apply -f k8s/mongo.yaml
+          kubectl apply -f k8s/redis.yaml
+
+      - name: Deploy server and client
+        run: |
+          envsubst < k8s/server.yaml | kubectl apply -f -
+          envsubst < k8s/client.yaml | kubectl apply -f -
+
+      - name: Deploy ingress
+        run: kubectl apply -f k8s/ingress.yaml
+
+      - name: Wait for rollouts
+        run: |
+          kubectl rollout status deployment/mongo  -n grove --timeout=120s
+          kubectl rollout status deployment/redis  -n grove --timeout=60s
+          kubectl rollout status deployment/server -n grove --timeout=120s
+          kubectl rollout status deployment/client -n grove --timeout=60s
+
+      - name: Print public URL
+        run: |
+          echo "Waiting for LoadBalancer IP (ingress-nginx)..."
+          for i in $(seq 1 12); do
+            IP=$(kubectl get svc ingress-nginx-controller -n ingress-nginx \
+              -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)
+            if [ -n "$IP" ]; then
+              echo "::notice title=Grove is live::http://$IP"
+              break
+            fi
+            sleep 10
+          done

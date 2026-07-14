@@ -1,0 +1,24 @@
+# Requires the NGINX Ingress Controller to be installed in the cluster.
+# The aks-infra-apply workflow installs it via Helm after provisioning AKS.
+#
+# All traffic hits the client Service; client's nginx handles the
+# /api/ → http://server:4000 proxy internally.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grove
+  namespace: grove
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "15m"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: client
+                port:
+                  number: 80

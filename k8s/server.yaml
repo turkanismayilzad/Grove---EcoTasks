@@ -1,0 +1,69 @@
+# Image is set at deploy time: CI runs envsubst to replace
+# ${ACR_LOGIN_SERVER} and ${IMAGE_TAG} before kubectl apply.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+  namespace: grove
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: server
+  template:
+    metadata:
+      labels:
+        app: server
+    spec:
+      imagePullSecrets:
+        - name: acr-pull-secret
+      containers:
+        - name: server
+          image: ${ACR_LOGIN_SERVER}/grove-server:${IMAGE_TAG}
+          ports:
+            - containerPort: 4000
+          env:
+            - name: PORT
+              value: "4000"
+            - name: NODE_ENV
+              value: production
+            - name: REDIS_HOST
+              value: redis
+            - name: REDIS_PORT
+              value: "6379"
+          # grove-server-secret supplies: MONGODB_URI, JWT_SECRET,
+          # REDIS_PASSWORD, CORS_ORIGIN — created by the deploy workflow.
+          envFrom:
+            - secretRef:
+                name: grove-server-secret
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 4000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 4000
+            initialDelaySeconds: 30
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: server
+  namespace: grove
+spec:
+  selector:
+    app: server
+  ports:
+    - port: 4000
+      targetPort: 4000
