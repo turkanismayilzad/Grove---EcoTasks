@@ -1,0 +1,93 @@
+name: Provision infra + deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Terraform action to run"
+        required: true
+        type: choice
+        options: [apply, destroy]
+        default: apply
+
+jobs:
+  # The subscription wipes resource groups daily, so the Terraform state
+  # storage may not exist anymore — recreate it (idempotent) before init.
+  bootstrap:
+    uses: ./.github/workflows/infra-bootstrap.yml
+    secrets: inherit
+
+  provision:
+    needs: bootstrap
+    runs-on: ubuntu-latest
+    environment: production
+
+    defaults:
+      run:
+        working-directory: terraform
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      TF_VAR_ssh_become_password: ${{ secrets.SSH_BECOME_PASSWORD }}
+
+    outputs:
+      server_ip: ${{ steps.tf_output.outputs.ip }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      # The backend authenticates with the storage access key instead of
+      # Azure AD RBAC: the state account is recreated daily and fresh blob
+      # role assignments take minutes to propagate (403 in init), while key
+      # access via Contributor works immediately.
+      - name: Get state storage access key
+        run: |
+          az login --service-principal \
+            --username "$ARM_CLIENT_ID" \
+            --password "$ARM_CLIENT_SECRET" \
+            --tenant "$ARM_TENANT_ID" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+          ACCOUNT_KEY=$(az storage account keys list \
+            --resource-group "${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            --account-name "${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            --query '[0].value' -o tsv)
+          echo "::add-mask::$ACCOUNT_KEY"
+          echo "ARM_ACCESS_KEY=$ACCOUNT_KEY" >> "$GITHUB_ENV"
+
+      - name: Terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=grove-monitoring.tfstate"
+
+      - name: Terraform apply
+        if: inputs.action == 'apply'
+        run: terraform apply -input=false -auto-approve
+
+      - name: Terraform destroy
+        if: inputs.action == 'destroy'
+        run: terraform destroy -input=false -auto-approve
+
+      - name: Read VM public IP
+        id: tf_output
+        if: inputs.action == 'apply'
+        run: echo "ip=$(terraform output -raw public_ip)" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: provision
+    if: inputs.action == 'apply'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      server_ip: ${{ needs.provision.outputs.server_ip }}
+    secrets: inherit

@@ -21,7 +21,7 @@ roles/
   sonarqube/                 # SonarQube + Postgres
   prometheus/                # Prometheus
   grafana/                   # Grafana, pre-wired to the Prometheus datasource
-  wazuh/                     # Wazuh indexer, manager, dashboard (single-node)
+  wazuh/                     # Wazuh indexer, manager, dashboard + self-monitoring agent
 ```
 
 CI workflows live at the **repo root** (`../.github/workflows/`), not under
@@ -89,9 +89,69 @@ Set these under **Settings → Secrets and variables → Actions** (repo or
 | `GRAFANA_ADMIN_USER`       | Grafana admin username (optional, defaults to `admin`) |
 | `GRAFANA_ADMIN_PASSWORD`   | Grafana admin password                    |
 | `WAZUH_API_USER`           | Wazuh manager API username (optional, defaults to `wazuh-wui`) |
-| `WAZUH_API_PASSWORD`       | Wazuh manager API password                |
+| `WAZUH_API_PASSWORD`       | Wazuh manager API password — must satisfy Wazuh's own policy (8-64 chars, at least one uppercase, one lowercase, one digit, one special character) or the manager's `2-manager` init step fails with `WazuhError: Error 5007 - Insecure user password provided` and the container never comes up cleanly |
 | `WAZUH_INDEXER_PASSWORD`   | Wazuh indexer (`admin`) password          |
 | `WAZUH_DASHBOARD_PASSWORD` | Wazuh dashboard (`kibanaserver`) password |
+| `WAZUH_SLACK_WEBHOOK_URL`  | Optional. Slack Incoming Webhook URL for SOC alerting — leave unset to skip the integration entirely. See "Slack alerting" below for how to get one. |
+
+## Slack alerting for the SOC analyst
+
+Wazuh alerts at or above `wazuh_slack_alert_level` (default `10` — covers
+things like repeated auth failures, file-integrity violations, rootkit/
+malware detections; see `group_vars/all.yml`) are forwarded to Slack via a
+custom integrator script (`roles/wazuh/templates/custom-slack.py.j2`) that
+posts a Block Kit message: a severity emoji + color bar
+(🔴 critical / 🟠 high / 🟡 medium / 🔵 low), the rule description, and
+fields for agent, location, rule ID, group, level, and time.
+
+This needs one thing only you can create (Slack doesn't expose webhook
+creation via API/IaC):
+
+1. In the target Slack workspace: **Apps → Incoming Webhooks → Add to
+   Slack**, pick the channel (e.g. `#soc-alerts`), copy the generated
+   webhook URL.
+2. Set it as the `WAZUH_SLACK_WEBHOOK_URL` GitHub secret.
+
+Leave the secret unset and the whole integration — script deployment,
+`ossec.conf` changes, manager restart — is skipped by the `when:` guards in
+`roles/wazuh/tasks/main.yml`; nothing else in the stack depends on it.
+
+### Log source: the self-monitoring Wazuh agent
+
+A manager with the Slack integration configured but **no agent** has
+nothing to alert on — nothing forwards this host's own logs to it. This
+role installs a Wazuh agent as the **native OS package** (Wazuh's
+documented, supported deployment method — there's no official
+`wazuh-agent` Docker image tagged to match `wazuh_version`, only
+manager/indexer/dashboard are published that way) that watches this VM's
+own `/var/log/auth.log` via its default Linux `ossec.conf` — no custom
+agent config needed.
+
+It connects to the manager at `127.0.0.1` (the manager's ports 1514/1515
+are already host-mapped) and auto-enrolls against `authd` on first start,
+since installing with `WAZUH_MANAGER=127.0.0.1` seeds `ossec.conf`'s
+`<address>` and no client key exists yet. This manager's `authd` has no
+registration password configured (open enrollment on `127.0.0.1` only,
+in practice — a hardening item worth revisiting if this ever moves past
+coursework: set `WAZUH_REGISTRATION_PASSWORD`/`authd.pass` and restrict
+`allowed_monitoring_cidrs`).
+
+**Scope**: this only monitors the monitoring VM itself. The app runs on
+AKS, which needs a different approach (pod/node-level agent or an
+AKS-native tool) — separate, later work.
+
+**To test after a deploy**: from any machine, attempt a handful of failed
+SSH logins against the monitored host with a bogus user —
+`for i in $(seq 1 8); do ssh -o BatchMode=yes -o ConnectTimeout=5 baduser@<host> ; done`
+— Wazuh's default sshd rules correlate repeated failures from the same
+source into a level-10+ "multiple authentication failures" alert, which
+should reach Slack within a few seconds. If nothing arrives:
+- On the host: `sudo /var/ossec/bin/agent_control -l` (or the Wazuh
+  dashboard's Agents page) to confirm the agent shows **Active**, not
+  `Never connected` or `Disconnected`.
+- `docker exec wazuh.manager tail -f /var/ossec/logs/integrations.log` for
+  Slack delivery errors specifically (this only fills in once a
+  level-qualifying alert has actually fired).
 
 The workflow exports the app/service secrets as environment variables before
 invoking `ansible-playbook`; `group_vars/all.yml` reads them with

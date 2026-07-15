@@ -98,3 +98,131 @@
       - wazuh.indexer
       - wazuh.manager
       - wazuh.dashboard
+
+# wazuh.manager and wazuh.indexer both declare `depends_on: [generator]`, so
+# the "up" above restarts the generator container as a dependency on every
+# run — even though the Ansible-level check above skipped the explicit
+# one-shot generation because certs already exist on disk. The generator
+# resets certs/ ownership back to root while checking what it needs to
+# (re)create, before discovering everything's already there and exiting —
+# which silently undoes the permission fix above and breaks the non-root
+# UIDs wazuh.indexer/wazuh.manager read those files as (indexer fails hard
+# with AccessDeniedException on root-ca.pem; manager's filebeat is affected
+# the same way). Re-fix and, if that actually changed anything, restart the
+# services that read these certs so this run doesn't crash-loop until the
+# next deploy fixes it "for free" on top of a stack that's still broken now.
+- name: Re-fix certificate permissions after the generator's dependency run
+  ansible.builtin.file:
+    path: "{{ deploy_root }}/wazuh/certs"
+    state: directory
+    recurse: true
+    mode: "u=rwX,g=rX,o=rX"
+  register: wazuh_certs_perms_fixed
+
+- name: Restart Wazuh services if certificate permissions needed re-fixing
+  ansible.builtin.command:
+    cmd: docker compose restart wazuh.indexer wazuh.manager wazuh.dashboard
+    chdir: "{{ deploy_root }}/wazuh"
+  when: wazuh_certs_perms_fixed.changed
+
+# ---------------------------------------------------------------------------
+# Self-monitoring agent: without this, wazuh.manager has zero log sources —
+# nothing forwards this host's own auth events to it, so no alert (Slack or
+# otherwise) can ever fire regardless of how the integration below is
+# configured. Installed as the native OS package (Wazuh's documented,
+# supported agent deployment method) rather than a container — there is no
+# official "wazuh-agent" Docker image tagged to match wazuh_version, only
+# manager/indexer/dashboard are published that way.
+#
+# The manager's ports 1514 (agent traffic) and 1515 (enrollment/authd) are
+# already host-mapped in docker-compose.yml.j2, so the agent reaches it at
+# 127.0.0.1. Setting WAZUH_MANAGER during package install seeds ossec.conf's
+# <address>; wazuh-agentd then auto-enrolls against authd on first start
+# (no client key exists yet) since this manager's authd has no registration
+# password configured — see the ansible/README.md note on hardening that.
+#
+# Scope: this only covers the monitoring VM itself, not the app (that runs
+# on AKS — a pod/node-level agent there is separate, later work).
+# ---------------------------------------------------------------------------
+- name: Add Wazuh's official GPG key
+  ansible.builtin.get_url:
+    url: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+    dest: /etc/apt/keyrings/wazuh.asc
+    mode: "0644"
+
+- name: Add Wazuh apt repository
+  ansible.builtin.deb822_repository:
+    name: wazuh
+    types: deb
+    uris: https://packages.wazuh.com/4.x/apt/
+    suites: stable
+    components: main
+    signed_by: /etc/apt/keyrings/wazuh.asc
+    state: present
+    enabled: true
+
+- name: Install Wazuh agent
+  ansible.builtin.apt:
+    name: "wazuh-agent={{ wazuh_version }}-1"
+    state: present
+    update_cache: true
+  environment:
+    WAZUH_MANAGER: "127.0.0.1"
+    WAZUH_AGENT_NAME: "monitoring-host"
+
+- name: Ensure Wazuh agent service is running and enabled
+  ansible.builtin.systemd:
+    name: wazuh-agent
+    state: started
+    enabled: true
+
+# ---------------------------------------------------------------------------
+# Slack alerting for the SOC analyst (custom integrator script, since the
+# built-in "slack" integration's message format isn't customizable). Skipped
+# entirely if WAZUH_SLACK_WEBHOOK_URL isn't set — see group_vars/all.yml.
+# ---------------------------------------------------------------------------
+- name: Wait for the manager to write its default ossec.conf (first boot only)
+  ansible.builtin.wait_for:
+    path: "{{ data_root }}/wazuh/manager/etc/ossec.conf"
+    state: present
+    timeout: 120
+  when: wazuh_slack_webhook_url | length > 0
+
+- name: Deploy Slack integration wrapper script
+  ansible.builtin.template:
+    src: custom-slack.j2
+    dest: "{{ data_root }}/wazuh/manager/integrations/custom-slack"
+    # World-readable/executable: these files are written by the Ansible SSH
+    # user (host UID), but wazuh-integratord inside the manager container
+    # runs as neither that UID nor its group, so 0750 (owner+group only —
+    # the same class of bug the cert permissions had) left it unable to
+    # read or exec the script at all, silently, with nothing in
+    # integrations.log to show for it.
+    mode: "0755"
+  when: wazuh_slack_webhook_url | length > 0
+  notify: restart wazuh manager
+
+- name: Deploy Slack integration script
+  ansible.builtin.template:
+    src: custom-slack.py.j2
+    dest: "{{ data_root }}/wazuh/manager/integrations/custom-slack.py"
+    mode: "0755"
+  when: wazuh_slack_webhook_url | length > 0
+  notify: restart wazuh manager
+
+- name: Enable Slack integration in ossec.conf
+  ansible.builtin.blockinfile:
+    path: "{{ data_root }}/wazuh/manager/etc/ossec.conf"
+    marker: "<!-- {mark} ANSIBLE MANAGED BLOCK: slack integration -->"
+    block: |
+      <ossec_config>
+        <integration>
+          <name>custom-slack</name>
+          <hook_url>{{ wazuh_slack_webhook_url }}</hook_url>
+          <alert_format>json</alert_format>
+          <level>{{ wazuh_slack_alert_level }}</level>
+        </integration>
+      </ossec_config>
+  when: wazuh_slack_webhook_url | length > 0
+  no_log: true # the block embeds the webhook URL
+  notify: restart wazuh manager
