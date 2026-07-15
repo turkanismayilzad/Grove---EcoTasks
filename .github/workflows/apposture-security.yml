@@ -1,0 +1,107 @@
+name: AppPosture Security
+
+# On-demand security posture scan of the whole repo. Run it whenever you want
+# from the Actions tab ("Run workflow"). Self-contained — needs no secrets or
+# infrastructure.
+#
+# Scans:
+#   dependency-scan : Trivy fs  — vulnerable deps, misconfigs, leaked secrets
+#   image-scan      : build app images + Trivy image — OS/library CVEs
+#   iac-scan        : Checkov    — Terraform + Kubernetes misconfigurations
+#   secret-scan     : Gitleaks   — secrets committed to the repo/history
+#
+# By default it REPORTS findings without failing (posture visibility). Flip the
+# fail_on_findings input to true to make it a hard gate.
+
+on:
+  workflow_dispatch:
+    inputs:
+      severity:
+        description: "Severities to report for vulnerability scans"
+        required: false
+        type: string
+        default: "CRITICAL,HIGH"
+      fail_on_findings:
+        description: "Fail the run when findings are present (gate mode)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-scan:
+    name: Dependencies & code (Trivy fs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: ${{ inputs.severity }}
+          format: table
+          exit-code: ${{ inputs.fail_on_findings && '1' || '0' }}
+          ignore-unfixed: true
+
+  image-scan:
+    name: Container images (Trivy)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [server, client]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ${{ matrix.component }} image
+        run: docker build -t grove-${{ matrix.component }}:scan ./${{ matrix.component }}
+      - name: Trivy image scan (${{ matrix.component }})
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          scan-type: image
+          image-ref: grove-${{ matrix.component }}:scan
+          severity: ${{ inputs.severity }}
+          format: table
+          exit-code: ${{ inputs.fail_on_findings && '1' || '0' }}
+          ignore-unfixed: true
+
+  iac-scan:
+    name: IaC (Checkov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Checkov
+        run: pip install --upgrade checkov
+      - name: Scan Terraform and Kubernetes manifests
+        run: |
+          # --soft-fail (default here) reports without failing unless gating.
+          SOFT=$([ "${{ inputs.fail_on_findings }}" = "true" ] && echo "" || echo "--soft-fail")
+          checkov $SOFT --compact \
+            --directory terraform \
+            --directory terraform/aks \
+            --directory k8s \
+            --directory ansible
+
+  secret-scan:
+    name: Secrets (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history so committed secrets are caught
+      - name: Install Gitleaks
+        run: |
+          VERSION=8.18.4
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks
+          gitleaks version
+      - name: Gitleaks scan
+        run: |
+          EXIT=$([ "${{ inputs.fail_on_findings }}" = "true" ] && echo 1 || echo 0)
+          gitleaks detect --source . --redact --verbose --exit-code "$EXIT"
