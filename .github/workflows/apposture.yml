@@ -1,0 +1,32 @@
+# .github/workflows/apposture.yml
+name: apPosture security
+on: [push, pull_request]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: apPosture source scan (SAST/SCA/secrets/IaC)
+        env:
+          APPOSTURE_URL: https://aspm.apposture.com
+          APT_TOKEN: ${{ secrets.APPOSTURE_TOKEN }}
+        run: |
+          curl -fsSL https://aspm.apposture.com/api/v1/ci/agent.sh -o apposture && echo '93611411e1fdea5660f409a0d349fe590af2b86a2e89de6b400651f3e871633c  apposture' | sha256sum -c - && chmod +x apposture
+          ./apposture test --app "$GITHUB_REPOSITORY" --severity-threshold high new
+
+  # Container image scan - separate step, after the image is built (image stays
+  # on the runner; Trivy produces SARIF which the agent uploads).
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t app:${{ github.sha }} .
+      - run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+      - name: apPosture container scan
+        env:
+          APPOSTURE_URL: https://aspm.apposture.com
+          APT_TOKEN: ${{ secrets.APPOSTURE_TOKEN }}
+        run: |
+          curl -fsSL https://aspm.apposture.com/api/v1/ci/agent.sh -o apposture && echo '93611411e1fdea5660f409a0d349fe590af2b86a2e89de6b400651f3e871633c  apposture' | sha256sum -c - && chmod +x apposture
+          ./apposture container --image app:${{ github.sha }} --app "$GITHUB_REPOSITORY" --severity-threshold high --fail-on new
