@@ -1,7 +1,31 @@
-- name: apPosture source scan (SAST/SCA/secrets/IaC)
-  env:
-    APPOSTURE_URL: https://aspm.apposture.com
-    APT_TOKEN: ${{ secrets.APPOSTURE_TOKEN }}
-  run: |
-    curl -fsSL https://aspm.apposture.com/api/v1/ci/agent.sh -o apposture && echo '3fdb22ed7dfa91f385c1e4117041d46b60207fbc72799eca6a001454a259a70c  apposture' | sha256sum -c - && chmod +x apposture || { echo 'apposture: agent checksum/download failed - refusing to run' >&2; exit 1; }
-    ./apposture test --app "$GITHUB_REPOSITORY" --severity-threshold none
+# .github/workflows/apposture.yml
+name: apPosture security
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: apPosture source scan (SAST/SCA/secrets/IaC)
+        env:
+          APPOSTURE_URL: https://aspm.apposture.com
+          APT_TOKEN: ${{ secrets.APPOSTURE_TOKEN }}
+        run: |
+          curl -fsSL https://aspm.apposture.com/api/v1/ci/agent.sh -o apposture && echo '3fdb22ed7dfa91f385c1e4117041d46b60207fbc72799eca6a001454a259a70c  apposture' | sha256sum -c - && chmod +x apposture || { echo 'apposture: agent checksum/download failed - refusing to run' >&2; exit 1; }
+          ./apposture test --app "$GITHUB_REPOSITORY" --severity-threshold high --fail-on new
+  # Container image scan - separate step, after the image is built (image stays
+  # on the runner; Trivy produces SARIF which the agent uploads).
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t app:${{ github.sha }} .
+      - run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+      - name: apPosture container scan
+        env:
+          APPOSTURE_URL: https://aspm.apposture.com
+          APT_TOKEN: ${{ secrets.APPOSTURE_TOKEN }}
+        run: |
+          curl -fsSL https://aspm.apposture.com/api/v1/ci/agent.sh -o apposture && echo '3fdb22ed7dfa91f385c1e4117041d46b60207fbc72799eca6a001454a259a70c  apposture' | sha256sum -c - && chmod +x apposture || { echo 'apposture: agent checksum/download failed - refusing to run' >&2; exit 1; }
+          ./apposture test --app "$GITHUB_REPOSITORY" --severity-threshold none
