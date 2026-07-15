@@ -13,7 +13,7 @@ jobs:
           APT_TOKEN: ${{ secrets.APPOSTURE_TOKEN }}
         run: |
           curl -fsSL https://aspm.apposture.com/api/v1/ci/agent.sh -o apposture && echo '93611411e1fdea5660f409a0d349fe590af2b86a2e89de6b400651f3e871633c  apposture' | sha256sum -c - && chmod +x apposture
-          ./apposture test --app "$GITHUB_REPOSITORY" --severity-threshold high --fail-on none new
+          ./apposture test --app "$GITHUB_REPOSITORY" --severity-threshold high --fail-on none
 
   # Container image scan - separate step, after the image is built (image stays
   # on the runner; Trivy produces SARIF which the agent uploads).
