@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Wazuh -> Slack integration for the Grove SOC channel.
+
+Wazuh's integrator daemon invokes this as:
+    custom-slack.py <alert_file> <api_key> <hook_url> [options]
+(api_key is unused for a webhook-based integration but is always passed.)
+
+Posts a Slack Block Kit message: severity emoji + color bar, rule
+description, agent/location/rule-id/group/level/time fields, and a log
+excerpt when available.
+"""
+import json
+import sys
+
+try:
+    import requests
+except ImportError:
+    print("custom-slack: the 'requests' module is required (bundled with the Wazuh manager's Python)")
+    sys.exit(1)
+
+# (level_threshold, emoji, label, hex_color) — first match wins, highest
+# threshold first. Independent of the <level> filter in ossec.conf, which
+# already stops low-severity alerts from reaching this script at all; this
+# just decides how the ones that DO arrive are labeled.
+SEVERITY = [
+    (12, "🔴", "CRITICAL", "#d92626"),
+    (10, "🟠", "HIGH", "#e8871e"),
+    (7, "🟡", "MEDIUM", "#e8c31e"),
+    (0, "🔵", "LOW", "#3ba55d"),
+]
+
+
+def classify(level):
+    for threshold, emoji, label, color in SEVERITY:
+        if level >= threshold:
+            return emoji, label, color
+    return "⚪", "UNKNOWN", "#95a5a6"
+
+
+def build_payload(alert):
+    rule = alert.get("rule", {})
+    agent = alert.get("agent", {})
+    level = rule.get("level", 0)
+    emoji, label, color = classify(level)
+
+    description = rule.get("description", "No description")
+    rule_id = rule.get("id", "n/a")
+    groups = ", ".join(rule.get("groups", [])) or "n/a"
+    agent_name = agent.get("name", "n/a")
+    agent_ip = agent.get("ip", "n/a")
+    location = alert.get("location", "n/a")
+    timestamp = alert.get("timestamp", "n/a")
+    full_log = (alert.get("full_log") or "").strip()[:500]
+
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "{} Wazuh Alert — {} (Level {})".format(emoji, label, level),
+                "emoji": True,
+            },
+        },
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": "*{}*".format(description)},
+        },
+        {
+            "type": "section",
+            "fields": [
+                {"type": "mrkdwn", "text": "*🖥️ Agent:*\n{} ({})".format(agent_name, agent_ip)},
+                {"type": "mrkdwn", "text": "*📍 Location:*\n{}".format(location)},
+                {"type": "mrkdwn", "text": "*🆔 Rule ID:*\n{}".format(rule_id)},
+                {"type": "mrkdwn", "text": "*🏷️ Groups:*\n{}".format(groups)},
+                {"type": "mrkdwn", "text": "*📊 Level:*\n{}/15".format(level)},
+                {"type": "mrkdwn", "text": "*🕒 Time:*\n{}".format(timestamp)},
+            ],
+        },
+    ]
+
+    if full_log:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": "*📄 Log excerpt:*\n```{}```".format(full_log)},
+            }
+        )
+
+    blocks.append({"type": "divider"})
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [{"type": "mrkdwn", "text": "🛡️ Grove SOC — Wazuh"}],
+        }
+    )
+
+    return {
+        "text": "{} [{}] {} (agent: {})".format(emoji, label, description, agent_name),
+        "attachments": [{"color": color, "blocks": blocks}],
+    }
+
+
+def main():
+    if len(sys.argv) < 4:
+        print("custom-slack: expected <alert_file> <api_key> <hook_url>")
+        sys.exit(1)
+
+    alert_file, _api_key, hook_url = sys.argv[1], sys.argv[2], sys.argv[3]
+
+    with open(alert_file, encoding="utf-8") as f:
+        alert = json.load(f)
+
+    payload = build_payload(alert)
+    response = requests.post(hook_url, json=payload, headers={"Content-Type": "application/json"}, timeout=10)
+    response.raise_for_status()
+
+
+if __name__ == "__main__":
+    main()

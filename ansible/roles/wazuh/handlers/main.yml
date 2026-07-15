@@ -1,0 +1,8 @@
+---
+- name: restart wazuh manager
+  ansible.builtin.command:
+    cmd: docker compose restart wazuh.manager
+    chdir: "{{ deploy_root }}/wazuh"
+  # Integrator picks up ossec.conf/integrations changes only on restart —
+  # not a config-validation step, so nothing here to check_mode-skip.
+  changed_when: true

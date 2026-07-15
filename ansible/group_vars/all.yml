@@ -45,5 +45,16 @@ wazuh_api_password: "{{ lookup('env', 'WAZUH_API_PASSWORD') }}"
 wazuh_indexer_password: "{{ lookup('env', 'WAZUH_INDEXER_PASSWORD') }}"
 wazuh_dashboard_password: "{{ lookup('env', 'WAZUH_DASHBOARD_PASSWORD') }}"
 
+# Slack alerting for the SOC analyst. Incoming Webhook URL — created by hand
+# in the target Slack workspace (Slack doesn't allow provisioning webhooks
+# via API/IaC), so this is the one Wazuh secret that isn't optional-by-empty:
+# leave WAZUH_SLACK_WEBHOOK_URL unset in GitHub Secrets and the integration
+# is simply skipped (see roles/wazuh/tasks/main.yml).
+wazuh_slack_webhook_url: "{{ lookup('env', 'WAZUH_SLACK_WEBHOOK_URL') }}"
+# Minimum Wazuh rule level (0-15) that gets forwarded to Slack. 10+ covers
+# authentication failures, integrity-check violations, rootkit/malware
+# detections, etc. without flooding the channel with routine noise.
+wazuh_slack_alert_level: 10
+
 # --- Shared Docker network -------------------------------------------------
 monitoring_network: monitoring_net
