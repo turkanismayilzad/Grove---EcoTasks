@@ -12,6 +12,7 @@ import postRoutes from './routes/posts.js';
 import notificationRoutes from './routes/notifications.js';
 import wheelRoutes from './routes/wheel.js';
 import leaderboardRoutes from './routes/leaderboard.js';
+import chatRoutes from './routes/chat.js';
 
 const app = express();
 
@@ -43,6 +44,7 @@ app.use('/api/posts', postRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/wheel', wheelRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
+app.use('/api/chat', chatRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err);

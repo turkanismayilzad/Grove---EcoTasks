@@ -11,6 +11,7 @@ import Leaderboard from './pages/Leaderboard';
 import Search from './pages/Search';
 import Profile from './pages/Profile';
 import Notifications from './pages/Notifications';
+import ChatWidget from './components/ChatWidget';
 
 export default function App() {
   const { user, loading, init } = useAuth();
@@ -42,6 +43,7 @@ export default function App() {
         </Routes>
       </main>
       <NavBar />
+      <ChatWidget />
     </div>
   );
 }
