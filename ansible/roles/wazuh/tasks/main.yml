@@ -21,10 +21,23 @@
     - logs
     - queue
     - var-multigroups
-    - integrations
     - active-response
     - agentless
     - wodles
+
+# Separate from the loop above (kept at 0750) because wazuh-integratord
+# inside the manager container runs as a non-root user that isn't in this
+# directory's owning group — 0750 blocks it from even traversing into the
+# directory, so every file inside is invisible to it regardless of the
+# file's own permissions ("File not found inside 'integrations'" in
+# ossec.conf, even with the target script present and 0755). No secrets
+# live directly in this directory (unlike etc/, which holds ossec.conf
+# with the Slack webhook URL), so world-traversable is fine here.
+- name: Create Wazuh manager integrations directory (world-traversable)
+  ansible.builtin.file:
+    path: "{{ data_root }}/wazuh/manager/integrations"
+    state: directory
+    mode: "0755"
 
 - name: Create Wazuh indexer persistent data directory
   ansible.builtin.file:
