@@ -46,9 +46,9 @@ services:
       - {{ data_root }}/wazuh/manager/active-response:/var/ossec/active-response/bin
       - {{ data_root }}/wazuh/manager/agentless:/var/ossec/agentless
       - {{ data_root }}/wazuh/manager/wodles:/var/ossec/wodles
-      - {{ deploy_root }}/wazuh/certs/wazuh.manager/root-ca.pem:/etc/ssl/root-ca.pem:ro
-      - {{ deploy_root }}/wazuh/certs/wazuh.manager/wazuh.manager.pem:/etc/ssl/filebeat.pem:ro
-      - {{ deploy_root }}/wazuh/certs/wazuh.manager/wazuh.manager-key.pem:/etc/ssl/filebeat.key:ro
+      - {{ deploy_root }}/wazuh/certs/root-ca.pem:/etc/ssl/root-ca.pem:ro
+      - {{ deploy_root }}/wazuh/certs/wazuh.manager.pem:/etc/ssl/filebeat.pem:ro
+      - {{ deploy_root }}/wazuh/certs/wazuh.manager-key.pem:/etc/ssl/filebeat.key:ro
     depends_on:
       - generator
     networks:
@@ -73,11 +73,11 @@ services:
         hard: 65536
     volumes:
       - {{ data_root }}/wazuh/indexer:/var/lib/wazuh-indexer
-      - {{ deploy_root }}/wazuh/certs/wazuh.indexer/root-ca.pem:/usr/share/wazuh-indexer/certs/root-ca.pem:ro
-      - {{ deploy_root }}/wazuh/certs/wazuh.indexer/wazuh.indexer.pem:/usr/share/wazuh-indexer/certs/wazuh.indexer.pem:ro
-      - {{ deploy_root }}/wazuh/certs/wazuh.indexer/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/certs/wazuh.indexer-key.pem:ro
-      - {{ deploy_root }}/wazuh/certs/wazuh.indexer/admin.pem:/usr/share/wazuh-indexer/certs/admin.pem:ro
-      - {{ deploy_root }}/wazuh/certs/wazuh.indexer/admin-key.pem:/usr/share/wazuh-indexer/certs/admin-key.pem:ro
+      - {{ deploy_root }}/wazuh/certs/root-ca.pem:/usr/share/wazuh-indexer/certs/root-ca.pem:ro
+      - {{ deploy_root }}/wazuh/certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/certs/wazuh.indexer.pem:ro
+      - {{ deploy_root }}/wazuh/certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/certs/wazuh.indexer-key.pem:ro
+      - {{ deploy_root }}/wazuh/certs/admin.pem:/usr/share/wazuh-indexer/certs/admin.pem:ro
+      - {{ deploy_root }}/wazuh/certs/admin-key.pem:/usr/share/wazuh-indexer/certs/admin-key.pem:ro
       - {{ deploy_root }}/wazuh/config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/opensearch.yml:ro
     depends_on:
       - generator
@@ -100,9 +100,9 @@ services:
       API_USERNAME: "{{ wazuh_api_user }}"
       API_PASSWORD: "{{ wazuh_api_password }}"
     volumes:
-      - {{ deploy_root }}/wazuh/certs/wazuh.dashboard/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem:ro
-      - {{ deploy_root }}/wazuh/certs/wazuh.dashboard/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem:ro
-      - {{ deploy_root }}/wazuh/certs/wazuh.dashboard/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem:ro
+      - {{ deploy_root }}/wazuh/certs/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem:ro
+      - {{ deploy_root }}/wazuh/certs/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem:ro
+      - {{ deploy_root }}/wazuh/certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem:ro
       - {{ deploy_root }}/wazuh/config/wazuh_dashboard/opensearch_dashboards.yml:/usr/share/wazuh-dashboard/config/opensearch_dashboards.yml:ro
       - {{ data_root }}/wazuh/dashboard/config:/usr/share/wazuh-dashboard/data/wazuh/config
       - {{ data_root }}/wazuh/dashboard/custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
